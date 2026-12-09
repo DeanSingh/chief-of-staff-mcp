@@ -530,3 +530,38 @@ describe("chief of staff tools", () => {
     }
   }, 30_000);
 });
+
+describe("broker launch", () => {
+  test("a broker the server launches writes its stderr to the broker log", async () => {
+    // A port with no broker on it, so the server launches its own.
+    const port = PORT + 600;
+    const log = join(DIR, "broker.log");
+    await Bun.write(log, "earlier run\n");
+    const server = Bun.spawn(["bun", `${ROOT}/server.ts`], {
+      env: {
+        ...ENV,
+        CLAUDE_PEERS_PORT: String(port),
+        CLAUDE_PEERS_DB: join(DIR, "launch.db"),
+        CLAUDE_PEERS_BROKER_LOG: log,
+        CLAUDE_PEERS_PEER_TYPE: "cli",
+      },
+      stdin: "pipe",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    let brokerPid: number | undefined;
+    try {
+      for (let i = 0; i < 80 && !(await Bun.file(log).text()).includes("listening on"); i++) await Bun.sleep(100);
+      const text = await Bun.file(log).text();
+      expect(text).toStartWith("earlier run\n"); // appended, not truncated
+      expect(text).toContain(`listening on 127.0.0.1:${port}`);
+    } finally {
+      server.kill();
+      await server.exited;
+      // The broker outlives the server by design; stop it whether or not the test passed.
+      const lsof = Bun.spawnSync(["lsof", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"]);
+      brokerPid = Number(lsof.stdout.toString().trim()) || undefined;
+      if (brokerPid) process.kill(brokerPid);
+    }
+  }, 15_000);
+});

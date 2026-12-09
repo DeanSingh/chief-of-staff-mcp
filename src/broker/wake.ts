@@ -96,6 +96,7 @@ export function handleWakeMode(body: WakeModeRequest): {
 export function handleWakeStatus(): {
   global: WakeMode;
   relay: string | null;
+  relay_failure: RelayFailure | null;
   peers: { id: string; summary: string; mode: WakeMode; own_setting: boolean }[];
 } {
   const rows = db
@@ -107,6 +108,7 @@ export function handleWakeStatus(): {
   return {
     global: globalWakeMode(),
     relay: WAKE_ON ? WAKE_RELAY : null,
+    relay_failure: relayFailure,
     peers: rows.map((r) => ({
       id: r.id,
       summary: r.summary,
@@ -128,12 +130,32 @@ function wakeTopicFor(token: string): string | undefined {
   return topic;
 }
 
+// Topics woken for mail the agent hasn't read yet. Once woken, the agent reads
+// its whole inbox, so more mail before then needs no wake of its own: waking
+// on every send spent the relay's daily quota (ntfy.sh allows about 250 a day
+// per IP) by mid-afternoon. A topic leaves the set when its wake fails, so the
+// next send tries again. Memory only: after a broker restart the next send
+// wakes once more, which is harmless.
+const woken = new Set<string>();
+
+/**
+ * Wake a topic for new mail. `olderUnread` says whether the recipient already
+ * had unread mail before this message: if it did and was woken for it, this
+ * message rides on that wake. Mail sent to an identity nobody reads any more
+ * therefore costs one wake, not one per message.
+ */
+export function wakeForMail(topic: string, olderUnread: boolean): void {
+  if (olderUnread && woken.has(topic)) return;
+  woken.add(topic);
+  publishWake(topic);
+}
+
 // At most one publish per topic per window. A send inside the window schedules
-// one trailing publish at its end, so mail that lands just after a wake (while
-// the agent is already reading its inbox) still wakes it again.
+// one trailing publish at its end, so mail that lands just after a wake (once
+// the agent has read its inbox) still wakes it again.
 const wakeWindows = new Map<string, { last: number; trailing: boolean }>();
 
-export function publishWake(topic: string): void {
+function publishWake(topic: string): void {
   const now = Date.now();
   const w = wakeWindows.get(topic);
   if (w && now - w.last < WAKE_COALESCE_MS) {
@@ -154,14 +176,43 @@ export function publishWake(topic: string): void {
   postWake(topic);
 }
 
+// The relay's current run of failures, shown by `bun cli.ts desktop-wake`: a
+// relay that refuses every publish (a spent quota answers 429) otherwise
+// fails silently, because mail still arrives on the agent's next pull.
+type RelayFailure = { error: string; since: string; failures: number };
+let relayFailure: RelayFailure | null = null;
+
+function relayFailed(topic: string, body: "wake" | "off", error: string): void {
+  if (body === "wake") woken.delete(topic);
+  // Log the first failure of a run and the recovery, not every send in between.
+  if (!relayFailure) {
+    console.error(`[claude-peers broker] wake publish failed: ${error}`);
+    relayFailure = { error, since: new Date().toISOString(), failures: 1 };
+  } else {
+    relayFailure = { ...relayFailure, error, failures: relayFailure.failures + 1 };
+  }
+}
+
+function relayOk(): void {
+  if (!relayFailure) return;
+  console.error(`[claude-peers broker] wake relay recovered after ${relayFailure.failures} failed publish(es)`);
+  relayFailure = null;
+}
+
 // Fire-and-forget: a slow or dead relay must never delay or fail a send. The
 // mail is already queued; the agent still finds it on its next pull.
 function postWake(topic: string, body: "wake" | "off" = "wake"): void {
   fetch(`${WAKE_RELAY}/${topic}`, { method: "POST", body, signal: AbortSignal.timeout(3000) })
     .then((r) => {
       // fetch resolves on 4xx/5xx; a rate-limited relay (429) must not fail silently.
-      if (!r.ok) console.error(`[claude-peers broker] wake publish failed: HTTP ${r.status}`);
+      if (r.ok) relayOk();
+      else
+        relayFailed(
+          topic,
+          body,
+          `HTTP ${r.status}${r.status === 429 ? " (rate limited: ntfy.sh's daily quota?)" : ""}`,
+        );
       return r.body?.cancel();
     })
-    .catch((e) => console.error(`[claude-peers broker] wake publish failed: ${e}`));
+    .catch((e) => relayFailed(topic, body, String(e)));
 }

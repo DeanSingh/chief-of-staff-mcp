@@ -11,6 +11,7 @@ import { brokerFetch } from "./client.ts";
 type Status = {
   global: string;
   relay: string | null;
+  relay_failure?: { error: string; since: string; failures: number } | null;
   peers: { id: string; summary: string; mode: string; own_setting: boolean }[];
 };
 
@@ -19,6 +20,12 @@ const USAGE =
 
 function show(st: Status): void {
   console.log(`Global: ${st.global}${st.relay ? ` (relay ${st.relay})` : " (relay disabled)"}`);
+  const f = st.relay_failure;
+  if (f) {
+    console.log(
+      `Relay failing since ${f.since} (${f.failures} failed publish(es), last: ${f.error}). Wakes are not reaching agents; mail still arrives on their next pull.`,
+    );
+  }
   for (const p of st.peers) {
     console.log(
       `  ${p.id}  ${(p.mode + (p.own_setting ? "*" : "")).padEnd(8)} ${p.summary.slice(0, 70) || "(no summary)"}`,

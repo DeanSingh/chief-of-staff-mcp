@@ -117,17 +117,70 @@ describe("wake relay", () => {
     expect(relay.hits.length).toBe(before);
   });
 
-  test("coalesces publishes within the window, then sends one trailing wake", async () => {
+  // The test broker's coalescing window is 1000ms.
+  const WINDOW_MS = 1000;
+  const readAll = async (id: string) => {
+    const { messages } = await post<{ messages: { id: number }[] }>("/poll-messages", { id });
+    await post("/ack-messages", { id, message_ids: messages.map((m) => m.id) });
+  };
+
+  test("a burst to an agent that hasn't read yet publishes one wake, with no trailing one", async () => {
     const d = await regDesktop("cs_wake_f");
     const s = await regCli();
     for (let i = 0; i < 5; i++) await post("/send-message", { from_id: s.id, to_id: d.id, text: `m${i}` });
+    await Bun.sleep(WINDOW_MS + 300);
+    expect(hitsFor(d.wake_topic!).length).toBe(1);
+  });
+
+  test("mail while earlier mail is unread rides on its wake; the first mail after a read wakes again", async () => {
+    const d = await regDesktop("cs_wake_unread");
+    const s = await regCli();
+    await post("/send-message", { from_id: s.id, to_id: d.id, text: "first" });
+    await waitFor(() => hitsFor(d.wake_topic!).length > 0);
+    await Bun.sleep(WINDOW_MS + 100);
+    await post("/send-message", { from_id: s.id, to_id: d.id, text: "second" });
+    await post("/send-message", { from_id: s.id, to_id: d.id, text: "third" });
     await Bun.sleep(300);
     expect(hitsFor(d.wake_topic!).length).toBe(1);
-    // Mail that arrived inside the window must still wake the agent once the
-    // window closes, or a message landing just after a wake is never seen.
-    await waitFor(() => hitsFor(d.wake_topic!).length > 1, 2000);
-    await Bun.sleep(300);
+
+    await readAll(d.id);
+    await post("/send-message", { from_id: s.id, to_id: d.id, text: "fourth" });
+    await waitFor(() => hitsFor(d.wake_topic!).length > 1);
+    expect(hitsFor(d.wake_topic!).map((h) => h.body)).toEqual(["wake", "wake"]);
+  });
+
+  test("mail just after a wake the agent already read gets one trailing wake when the window closes", async () => {
+    const d = await regDesktop("cs_wake_trail");
+    const s = await regCli();
+    await post("/send-message", { from_id: s.id, to_id: d.id, text: "first" });
+    await waitFor(() => hitsFor(d.wake_topic!).length > 0);
+    await readAll(d.id);
+    await post("/send-message", { from_id: s.id, to_id: d.id, text: "second" });
+    await Bun.sleep(200);
+    expect(hitsFor(d.wake_topic!).length).toBe(1);
+    await waitFor(() => hitsFor(d.wake_topic!).length > 1, WINDOW_MS + 1000);
     expect(hitsFor(d.wake_topic!).length).toBe(2);
+  });
+
+  test("a wake the relay refused is tried again on the next message, and the failure shows in wake-status", async () => {
+    const d = await regDesktop("cs_wake_retry");
+    const s = await regCli();
+    const status = () => post<{ relay_failure: { error: string; failures: number } | null }>("/wake-status", {});
+    relay.status = 429;
+    try {
+      await post("/send-message", { from_id: s.id, to_id: d.id, text: "first" });
+      await waitFor(() => hitsFor(d.wake_topic!).length > 0);
+      await Bun.sleep(100);
+      expect((await status()).relay_failure).toMatchObject({ error: expect.stringContaining("HTTP 429"), failures: 1 });
+    } finally {
+      relay.status = 200;
+    }
+    await Bun.sleep(WINDOW_MS + 100);
+    await post("/send-message", { from_id: s.id, to_id: d.id, text: "second" });
+    await waitFor(() => hitsFor(d.wake_topic!).length > 1);
+    await Bun.sleep(100);
+    expect(hitsFor(d.wake_topic!).length).toBe(2);
+    expect((await status()).relay_failure).toBeNull();
   });
 
   test("send succeeds when the relay hangs", async () => {
@@ -195,12 +248,21 @@ describe("wake relay", () => {
     try {
       const d = await regDesktop("cs_wake_err", ERR_HTTP, ERR_DB);
       const s = await regCli(ERR_HTTP, ERR_DB);
-      await postTo(ERR_HTTP, ERR_DB, "/send-message", { from_id: s.id, to_id: d.id, text: "x" });
-      await waitFor(() => hitsFor(d.wake_topic!).length > 0);
+      // Two refused wakes (the second is a retry) log once; the recovery logs once.
+      for (const text of ["x", "y"]) {
+        const before = hitsFor(d.wake_topic!).length;
+        await postTo(ERR_HTTP, ERR_DB, "/send-message", { from_id: s.id, to_id: d.id, text });
+        await waitFor(() => hitsFor(d.wake_topic!).length > before);
+        await Bun.sleep(WINDOW_MS + 100);
+      }
+      relay.status = 200;
+      await postTo(ERR_HTTP, ERR_DB, "/send-message", { from_id: s.id, to_id: d.id, text: "z" });
+      await waitFor(() => hitsFor(d.wake_topic!).length > 2);
       await Bun.sleep(200);
       b.kill();
       const err = await new Response(b.stderr as ReadableStream).text();
-      expect(err).toContain("wake publish failed: HTTP 429");
+      expect(err.match(/wake publish failed: HTTP 429/g)).toHaveLength(1);
+      expect(err).toContain("wake relay recovered after 2 failed publish(es)");
       expect(err).not.toContain(d.wake_topic!);
     } finally {
       relay.status = 200;
@@ -361,6 +423,30 @@ describe("cli desktop-wake", () => {
     const none = await run("active", "no-such-agent-xyz");
     expect(none.code).toBe(1);
     expect(none.err).toContain('No Desktop session matches "no-such-agent-xyz"');
+  });
+
+  test("status says when the relay is refusing wakes", async () => {
+    const id = await desk("Numbat wake agent", "cs_cliwake_numbat");
+    const sender = await post<{ id: string }>("/register", {
+      pid: process.ppid,
+      cwd: "/tmp/numbat-sender",
+      git_root: null,
+      tty: null,
+      summary: "sender",
+      peer_type: "cli",
+    });
+    relay.status = 429;
+    try {
+      const before = relay.hits.length;
+      await post("/send-message", { from_id: sender.id, to_id: id, text: "x" });
+      for (let t = 0; t < 1000 && relay.hits.length === before; t += 20) await Bun.sleep(20);
+      await Bun.sleep(100);
+      const r = await run("status");
+      expect(r.code).toBe(0);
+      expect(r.out).toMatch(/Relay failing since .*HTTP 429/);
+    } finally {
+      relay.status = 200;
+    }
   });
 
   test("an unknown mode, or default without an agent, prints usage and exits 1", async () => {
