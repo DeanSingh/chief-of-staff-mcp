@@ -286,29 +286,21 @@ describe("wake relay", () => {
   });
 
   test("a relay that can't be reached is logged and reported without the topic", async () => {
-    const closed = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") });
-    const deadRelay = `http://127.0.0.1:${closed.port}`;
-    closed.stop(true);
-    const DEAD_PORT = PORT + 400;
+    // freePort() is a port nothing listens on, so the relay refuses the connection.
+    const deadRelay = `http://127.0.0.1:${freePort()}`;
+    const DEAD_PORT = freePort();
     const DEAD_HTTP = `http://127.0.0.1:${DEAD_PORT}`;
     const DEAD_DB = `${import.meta.dir}/.test-broker-dead-${DEAD_PORT}.db`;
-    const b = Bun.spawn(["bun", `${ROOT}/broker.ts`], {
-      env: {
+    const b = await startBroker(
+      {
         ...BROKER_ENV,
         CLAUDE_PEERS_PORT: String(DEAD_PORT),
         CLAUDE_PEERS_DB: DEAD_DB,
         CLAUDE_PEERS_WAKE_RELAY: deadRelay,
       },
-      stdout: "ignore",
-      stderr: "pipe",
-    });
+      "pipe",
+    );
     try {
-      for (let i = 0; i < 50; i++) {
-        try {
-          if ((await fetch(`${DEAD_HTTP}/health`)).ok) break;
-        } catch {}
-        await Bun.sleep(100);
-      }
       const d = await regDesktop("cs_wake_dead", DEAD_HTTP, DEAD_DB);
       const s = await regCli(DEAD_HTTP, DEAD_DB);
       await postTo(DEAD_HTTP, DEAD_DB, "/send-message", { from_id: s.id, to_id: d.id, text: "x" });
@@ -328,11 +320,7 @@ describe("wake relay", () => {
     } finally {
       b.kill();
       await b.exited;
-      for (const suffix of ["", "-wal", "-shm", ".secret"]) {
-        try {
-          await Bun.file(DEAD_DB + suffix).delete();
-        } catch {}
-      }
+      await removeDb(DEAD_DB);
     }
   });
 

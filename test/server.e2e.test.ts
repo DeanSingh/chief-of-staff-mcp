@@ -534,7 +534,7 @@ describe("chief of staff tools", () => {
 describe("broker launch", () => {
   test("a broker the server launches writes its stderr to the broker log", async () => {
     // A port with no broker on it, so the server launches its own.
-    const port = PORT + 600;
+    const port = freePort();
     const log = join(DIR, "broker.log");
     await Bun.write(log, "earlier run\n");
     chmodSync(log, 0o644);
