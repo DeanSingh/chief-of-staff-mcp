@@ -3,7 +3,7 @@
  * launching the broker when it isn't running.
  */
 
-import { closeSync, openSync } from "node:fs";
+import { closeSync, fchmodSync, openSync } from "node:fs";
 import { authHeaders } from "../shared/auth.ts";
 import type { PeerId, RegisterResponse } from "../shared/types.ts";
 import { BROKER_LOG_PATH, BROKER_SCRIPT, BROKER_URL } from "./config.ts";
@@ -83,6 +83,8 @@ export async function ensureBroker(): Promise<void> {
   let logFd: number | null = null;
   try {
     logFd = openSync(BROKER_LOG_PATH, "a", 0o600);
+    // The mode above only applies to a new file; tighten one that already exists.
+    fchmodSync(logFd, 0o600);
   } catch (e) {
     log(`Can't open ${BROKER_LOG_PATH} (${e instanceof Error ? e.message : String(e)}); broker stderr goes to ours`);
   }

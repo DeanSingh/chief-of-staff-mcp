@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { peerSecret, readSecret, secretPath, PEER_HEADER } from "../src/shared/auth.ts";
@@ -537,6 +537,7 @@ describe("broker launch", () => {
     const port = PORT + 600;
     const log = join(DIR, "broker.log");
     await Bun.write(log, "earlier run\n");
+    chmodSync(log, 0o644);
     const server = Bun.spawn(["bun", `${ROOT}/server.ts`], {
       env: {
         ...ENV,
@@ -555,6 +556,7 @@ describe("broker launch", () => {
       const text = await Bun.file(log).text();
       expect(text).toStartWith("earlier run\n"); // appended, not truncated
       expect(text).toContain(`listening on 127.0.0.1:${port}`);
+      expect(statSync(log).mode & 0o777).toBe(0o600);
     } finally {
       server.kill();
       await server.exited;
