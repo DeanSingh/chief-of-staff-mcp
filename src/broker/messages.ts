@@ -11,7 +11,7 @@ import type {
   SendMessageRequest,
 } from "../shared/types.ts";
 import { WAKE_ON } from "./config.ts";
-import { db, insertMessage, markDelivered, selectUndelivered, selectUndeliveredSince } from "./db.ts";
+import { countUndelivered, db, insertMessage, markDelivered, selectUndelivered, selectUndeliveredSince } from "./db.ts";
 import { effectiveWakeMode, wakeForMail } from "./wake.ts";
 
 // --- WebSocket watchers ---
@@ -55,9 +55,7 @@ export function announce(to_id: string): { woke: number; target_type: PeerType |
       .get(to_id) as { wake_topic: string; wake_mode: string | null } | null;
     if (t && effectiveWakeMode(t.wake_mode) === "active") {
       // Called right after the new message is stored, so more than one unread means older mail was waiting.
-      const { n } = db.query("SELECT COUNT(*) AS n FROM messages WHERE to_id = ? AND delivered = 0").get(to_id) as {
-        n: number;
-      };
+      const { n } = countUndelivered.get(to_id) as { n: number };
       wakeForMail(t.wake_topic, n > 1);
     }
   }
