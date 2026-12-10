@@ -9,5 +9,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "cp-test-logs-"));
-process.env.CLAUDE_PEERS_LOG ??= join(dir, "peers.log");
-process.env.CLAUDE_PEERS_BROKER_LOG ??= join(dir, "broker.log");
+// Always, even if the shell exports them: a test run must never touch real logs.
+process.env.CLAUDE_PEERS_LOG = join(dir, "peers.log");
+process.env.CLAUDE_PEERS_BROKER_LOG = join(dir, "broker.log");
