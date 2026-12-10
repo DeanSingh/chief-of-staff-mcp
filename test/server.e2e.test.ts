@@ -331,6 +331,12 @@ describe("claim_session with a token", () => {
 
       const fresh = await desk.call("claim_session", { label: "e2e reclaim" });
       expect(fresh).not.toContain(`Your peer ID is ${id}`);
+
+      // Only a minted token resumes: anything else gets a new, unguessable one.
+      const madeUp = await desk.call("claim_session", { label: "e2e reclaim", peer_session: "/sessions/foo" });
+      expect(madeUp).toContain("Session claimed.");
+      expect(madeUp).toMatch(/cs_[0-9a-f]{12}/);
+      expect(madeUp).not.toContain("/sessions/foo");
     } finally {
       desk.stop();
     }

@@ -66,7 +66,10 @@ export async function brokerFetch<T>(path: string, body: unknown, as?: PeerId | 
   } catch (e) {
     // Nothing listening: the broker died (a crash, or kill-broker). Start one
     // and try once more. Peers re-register on their next heartbeat's 404.
-    if (!(await restartBroker())) throw e;
+    // Only a refused connection: the request never reached a broker, so the
+    // retry can't deliver a send twice. A connection dropped mid-request is
+    // left to the caller.
+    if ((e as { code?: string })?.code !== "ECONNREFUSED" || !(await restartBroker())) throw e;
     res = await post();
   }
   if (!res.ok) throw new BrokerError(path, res.status, await res.text());

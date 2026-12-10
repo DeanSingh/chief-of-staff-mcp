@@ -14,6 +14,7 @@ import {
   cliRegisterBody,
   desktopRegisterBody,
   getDesktopPeerId,
+  isMintedToken,
   isAmbiguousSession,
   mintSessionToken,
   resolvableSession,
@@ -144,7 +145,11 @@ export function registerHandlers(): void {
     const refused = sessionGuard(name, args, sessionId);
     if (refused) return refused;
 
-    const identitySession = resolvableSession(sessionId);
+    // claim_session resumes only a minted token. Any other value (a pwd, a
+    // made-up string) is ignored there, so the claim mints an unguessable
+    // token instead of registering the caller's string as its bearer token.
+    const identitySession =
+      name === "claim_session" && !isMintedToken(sessionId) ? undefined : resolvableSession(sessionId);
     const effectivePeerId =
       identitySession && PEER_TYPE === "desktop" ? await getDesktopPeerId(identitySession) : state.myId;
     const toolResult = await handleTool(name, args, effectivePeerId, identitySession);

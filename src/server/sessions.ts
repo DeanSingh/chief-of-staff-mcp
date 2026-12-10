@@ -128,6 +128,11 @@ export function mintSessionToken(): string {
   return `cs_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 }
 
+/** Shaped like a token mintSessionToken made: the only kind claim_session will resume. */
+export function isMintedToken(value: string | undefined): boolean {
+  return value !== undefined && /^cs_[0-9a-f]{12}$/.test(value);
+}
+
 /**
  * The registration payload for a desktop session. cwd is this server's own
  * directory, never the token: cwd is shown to every other peer, and the token
