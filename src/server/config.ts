@@ -39,6 +39,10 @@ export const POLL_INTERVAL_MS = 1000;
 // Floor of 1s: a bad override must not turn the heartbeat into a busy loop on the broker.
 export const HEARTBEAT_INTERVAL_MS = Math.max(1000, Number(process.env.CLAUDE_PEERS_HEARTBEAT_MS) || 15_000);
 export const BROKER_SCRIPT = new URL("../../broker.ts", import.meta.url).pathname;
+// Where a broker this server launches writes its stderr. Inheriting ours lost
+// it: the broker outlives the server that started it, and its errors (a relay
+// refusing every wake, for one) went to a pipe nobody read.
+export const BROKER_LOG_PATH = process.env.CLAUDE_PEERS_BROKER_LOG ?? `${process.env.HOME}/.claude-peers-broker.log`;
 export const PEER_NAME = process.env.CLAUDE_PEERS_NAME ?? "";
 export const DEBUG_LOG_PATH = process.env.CLAUDE_PEERS_LOG ?? `${process.env.HOME}/.claude-peers.log`;
 

@@ -3,9 +3,10 @@
  * launching the broker when it isn't running.
  */
 
+import { closeSync, fchmodSync, openSync } from "node:fs";
 import { authHeaders } from "../shared/auth.ts";
 import type { PeerId, RegisterResponse } from "../shared/types.ts";
-import { BROKER_SCRIPT, BROKER_URL } from "./config.ts";
+import { BROKER_LOG_PATH, BROKER_SCRIPT, BROKER_URL } from "./config.ts";
 import { log } from "./log.ts";
 import { noteRole } from "./role.ts";
 
@@ -78,11 +79,22 @@ export async function ensureBroker(): Promise<void> {
   }
 
   log("Starting broker daemon...");
+  // Appended, not truncated: a restart must not erase why the last one died.
+  let logFd: number | null = null;
+  try {
+    logFd = openSync(BROKER_LOG_PATH, "a", 0o600);
+    // The mode above only applies to a new file; tighten one that already exists.
+    fchmodSync(logFd, 0o600);
+  } catch (e) {
+    log(`Can't open ${BROKER_LOG_PATH} (${e instanceof Error ? e.message : String(e)}); broker stderr goes to ours`);
+  }
   const proc = Bun.spawn(["bun", BROKER_SCRIPT], {
-    stdio: ["ignore", "ignore", "inherit"],
+    stdio: ["ignore", "ignore", logFd ?? "inherit"],
     // Detach so the broker survives if this MCP server exits
     // On macOS/Linux, the broker will keep running
   });
+  // The broker holds its own copy of the descriptor.
+  if (logFd !== null) closeSync(logFd);
 
   // Unref so this process can exit without waiting for the broker
   proc.unref();

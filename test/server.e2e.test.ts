@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { test, expect, describe, beforeAll, afterAll } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { peerSecret, readSecret, secretPath, PEER_HEADER } from "../src/shared/auth.ts";
@@ -529,4 +529,41 @@ describe("chief of staff tools", () => {
       await operator("/set-cos", { peer_id: null });
     }
   }, 30_000);
+});
+
+describe("broker launch", () => {
+  test("a broker the server launches writes its stderr to the broker log", async () => {
+    // A port with no broker on it, so the server launches its own.
+    const port = freePort();
+    const log = join(DIR, "broker.log");
+    await Bun.write(log, "earlier run\n");
+    chmodSync(log, 0o644);
+    const server = Bun.spawn(["bun", `${ROOT}/server.ts`], {
+      env: {
+        ...ENV,
+        CLAUDE_PEERS_PORT: String(port),
+        CLAUDE_PEERS_DB: join(DIR, "launch.db"),
+        CLAUDE_PEERS_BROKER_LOG: log,
+        CLAUDE_PEERS_PEER_TYPE: "cli",
+      },
+      stdin: "pipe",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    let brokerPid: number | undefined;
+    try {
+      for (let i = 0; i < 80 && !(await Bun.file(log).text()).includes("listening on"); i++) await Bun.sleep(100);
+      const text = await Bun.file(log).text();
+      expect(text).toStartWith("earlier run\n"); // appended, not truncated
+      expect(text).toContain(`listening on 127.0.0.1:${port}`);
+      expect(statSync(log).mode & 0o777).toBe(0o600);
+    } finally {
+      server.kill();
+      await server.exited;
+      // The broker outlives the server by design; stop it whether or not the test passed.
+      const lsof = Bun.spawnSync(["lsof", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"]);
+      brokerPid = Number(lsof.stdout.toString().trim()) || undefined;
+      if (brokerPid) process.kill(brokerPid);
+    }
+  }, 15_000);
 });

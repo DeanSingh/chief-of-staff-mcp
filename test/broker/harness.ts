@@ -127,6 +127,7 @@ export function useBroker() {
     TZ: "Asia/Tokyo",
     CLAUDE_PEERS_WAKE_RELAY: `http://127.0.0.1:${relay.port}`,
     CLAUDE_PEERS_WAKE_COALESCE_MS: "1000",
+    CLAUDE_PEERS_WAKE_REPEAT_MS: "3000",
   };
 
   let proc: ReturnType<typeof Bun.spawn>;
