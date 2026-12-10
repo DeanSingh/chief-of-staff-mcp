@@ -12,6 +12,8 @@ const { HTTP, DB, BROKER_ENV } = useBroker();
 describe("broker startup", () => {
   // When a broker dies, every server starts one; all but the first lose the
   // port. A loser must exit before its startup sweep touches the live DB.
+  // Must run within 30s of this file's broker starting (keep it first): its
+  // periodic sweep would remove the planted row too and hide a regression.
   test("a broker that can't take the port exits without sweeping the DB", async () => {
     const dead = Bun.spawn(["true"]);
     await dead.exited;
