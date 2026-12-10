@@ -406,8 +406,17 @@ const sessionStart = db.transaction((body: SessionStartRequest, now: string): Se
   const target = mapped.peer_id;
   const keys = (db.query("SELECT COUNT(*) AS n FROM peer_sessions WHERE peer_id = ?").get(live.id) as { n: number }).n;
   if (keys <= 1) db.run("UPDATE messages SET to_id = ? WHERE to_id = ? AND delivered = 0", [target, live.id]);
+  // Deleting the old row saves its summary to peer_summaries (the
+  // keep_peer_summary trigger). The moving row is usually blank: a resumed
+  // session's server registers before its agent sets a summary. So it takes
+  // the session's saved one unless it already has its own.
   db.run("DELETE FROM peers WHERE id = ?", [target]);
-  db.run("UPDATE peers SET id = ?, last_seen = ? WHERE id = ?", [target, now, live.id]);
+  db.run(
+    `UPDATE peers SET id = ?, last_seen = ?,
+       summary = CASE WHEN summary = '' THEN COALESCE((SELECT summary FROM peer_summaries WHERE peer_id = ?), '') ELSE summary END
+     WHERE id = ?`,
+    [target, now, target, live.id],
+  );
   db.run("UPDATE peer_sessions SET updated_at = ? WHERE session_key = ?", [now, body.session_key]);
   return { ok: true, peer_id: target, action: "rekeyed" };
 });

@@ -82,6 +82,41 @@ describe("/session-start", () => {
     expect(peers.some((p) => p.id === idB)).toBe(false);
   });
 
+  // A resumed session's server registers blank under its launch key first;
+  // the rekey must not hand the session's id over with that blank summary.
+  const summaryOf = async (id: string) =>
+    (
+      await post<Array<{ id: string; summary: string }>>("/list-peers", { scope: "machine", cwd: "/", git_root: null })
+    ).find((p) => p.id === id)?.summary;
+
+  test("rekey keeps the session's summary when its old row was already reaped", async () => {
+    const idA = await regCli(livePid(), "ss-orig-sum-reaped", "Agent A: reviewing #12");
+    await post("/unregister", { id: idA });
+    const pidB = livePid();
+    await regCli(pidB, "ss-launch-sum-reaped");
+    await ss({ session_key: "ss-orig-sum-reaped", pid: pidB, source: "resume" });
+    expect(await summaryOf(idA)).toBe("Agent A: reviewing #12");
+  });
+
+  test("rekey keeps the session's summary when its old row is still there", async () => {
+    const gone = Bun.spawn(["true"]);
+    await gone.exited; // the old process died, but no sweep has run yet
+    const idA = await regCli(gone.pid, "ss-orig-sum-row", "Agent A: on call");
+    const pidB = livePid();
+    await regCli(pidB, "ss-launch-sum-row");
+    await ss({ session_key: "ss-orig-sum-row", pid: pidB, source: "resume" });
+    expect(await summaryOf(idA)).toBe("Agent A: on call");
+  });
+
+  test("rekey keeps a summary the launch id already set", async () => {
+    const idA = await regCli(livePid(), "ss-orig-sum-new", "old summary");
+    await post("/unregister", { id: idA });
+    const pidB = livePid();
+    await regCli(pidB, "ss-launch-sum-new", "new summary");
+    await ss({ session_key: "ss-orig-sum-new", pid: pidB, source: "resume" });
+    expect(await summaryOf(idA)).toBe("new summary");
+  });
+
   test("rekey moves undelivered mail from an id only its launch key maps to", async () => {
     const idA = await regCli(livePid(), "ss-orig-mail");
     await post("/unregister", { id: idA });

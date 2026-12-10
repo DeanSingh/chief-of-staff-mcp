@@ -86,6 +86,10 @@ Notable changes. There are no tagged releases yet; `main` is the release.
 
 ### Fixed
 
+- A resumed CLI session got its old peer id back with a blank summary: the
+  SessionStart re-key moved the new process's row (registered before the
+  agent set a summary) onto the old id. It now keeps the session's saved
+  summary unless the new row has its own (#36).
 - The chief of staff's tools now appear in its running session. The server
   declares `tools.listChanged`, without which Claude Code ignored the
   re-list notice, and a session restarted with `claude --continue`, which
