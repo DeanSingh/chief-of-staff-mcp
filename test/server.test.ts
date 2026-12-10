@@ -620,3 +620,10 @@ describe("debug log rotation", () => {
     expect(statSync(path).mode & 0o777).toBe(0o600);
   });
 });
+
+describe("test isolation", () => {
+  test("tests never write the user's real debug log", async () => {
+    const { DEBUG_LOG_PATH } = await import("../src/server/config.ts");
+    expect(DEBUG_LOG_PATH).not.toBe(`${process.env.HOME}/.claude-peers.log`);
+  });
+});
