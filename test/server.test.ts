@@ -599,3 +599,31 @@ describe("pruneInboxes", () => {
     expect(state.size).toBe(0);
   });
 });
+
+describe("debug log rotation", () => {
+  test("a log over its limit is moved aside to .1 and a fresh one begins", async () => {
+    const { mkdtempSync, statSync, writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const { rotateIfLarge } = await import("../src/server/log.ts");
+    const dir = mkdtempSync(join(tmpdir(), "cp-log-"));
+    const path = join(dir, "peers.log");
+    writeFileSync(path, "x".repeat(50), { mode: 0o600 });
+    rotateIfLarge(path, 100);
+    expect(statSync(path).size).toBe(50); // under the limit: untouched
+
+    writeFileSync(path, "y".repeat(150), { mode: 0o600 });
+    writeFileSync(`${path}.1`, "older");
+    rotateIfLarge(path, 100);
+    expect(await Bun.file(`${path}.1`).text()).toBe("y".repeat(150)); // one generation kept
+    expect(statSync(path).size).toBe(0);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe("test isolation", () => {
+  test("tests never write the user's real debug log", async () => {
+    const { DEBUG_LOG_PATH } = await import("../src/server/config.ts");
+    expect(DEBUG_LOG_PATH).not.toBe(`${process.env.HOME}/.claude-peers.log`);
+  });
+});

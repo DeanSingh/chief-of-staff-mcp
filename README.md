@@ -94,7 +94,7 @@ A **broker daemon** runs on `localhost:7899` with a SQLite database. Each Claude
                       Claude A         Claude B
 ```
 
-The broker auto-launches when the first session starts, and again whenever a running session finds it gone (a crash, or `kill-broker`), so restarting it is `kill-broker` alone. It cleans up dead peers automatically. Everything is localhost-only.
+The broker auto-launches when the first session starts, and again whenever a running session finds it gone (a crash, or `kill-broker`), so restarting it is `kill-broker` alone. Its startup line in `~/.claude-peers-broker.log` and `bun cli.ts status` name the commit it runs (`+dirty` if tracked files differ). The servers' debug log, `~/.claude-peers.log` (`CLAUDE_PEERS_LOG`), is moved to `.1` past 10 MB (`CLAUDE_PEERS_LOG_MAX_BYTES`). It cleans up dead peers automatically. Everything is localhost-only.
 
 ### Decision queue
 
@@ -229,7 +229,7 @@ You can also inspect and interact from the command line:
 ```bash
 cd ~/chief-of-staff-mcp
 
-bun cli.ts status            # broker status + all peers
+bun cli.ts status            # broker status (with the commit it runs) + all peers
 bun cli.ts peers             # list peers
 bun cli.ts send <id> <msg>   # send a message into a Claude session
 bun cli.ts watch <id>        # print a line per inbound message (for Monitor)

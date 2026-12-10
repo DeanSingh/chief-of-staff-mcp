@@ -7,8 +7,10 @@ import { BROKER_PORT, BROKER_URL, brokerFetch } from "./client.ts";
 /** `status`: broker health and every peer. */
 export async function status(): Promise<void> {
   try {
-    const health = await brokerFetch<{ status: string; peers: number }>("/health");
-    console.log(`Broker: ${health.status} (${health.peers} peer(s) registered)`);
+    const health = await brokerFetch<{ status: string; peers: number; code?: string | null }>("/health");
+    console.log(
+      `Broker: ${health.status} (${health.peers} peer(s) registered${health.code ? `, code ${health.code}` : ""})`,
+    );
     console.log(`URL: ${BROKER_URL}`);
 
     if (health.peers > 0) {
