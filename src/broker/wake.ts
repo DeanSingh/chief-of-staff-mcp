@@ -210,13 +210,12 @@ function postWake(topic: string, body: "wake" | "off" = "wake"): void {
   fetch(`${WAKE_RELAY}/${topic}`, { method: "POST", body, signal: AbortSignal.timeout(3000) })
     .then((r) => {
       // fetch resolves on 4xx/5xx; a rate-limited relay (429) must not fail silently.
-      if (r.ok) relayOk();
-      else
-        relayFailed(
-          topic,
-          body,
-          `HTTP ${r.status}${r.status === 429 ? " (rate limited: ntfy.sh's daily quota?)" : ""}`,
-        );
+      if (r.ok) {
+        relayOk();
+      } else {
+        const hint = r.status === 429 ? " (rate limited: ntfy.sh's daily quota?)" : "";
+        relayFailed(topic, body, `HTTP ${r.status}${hint}`);
+      }
       return r.body?.cancel();
     })
     // Only the error's name and code: a thrown fetch's message can carry the URL, and so the topic.

@@ -117,8 +117,9 @@ describe("wake relay", () => {
     expect(relay.hits.length).toBe(before);
   });
 
-  // The test broker's coalescing window is 1000ms.
+  // The test broker's coalescing window and repeat limit (see useBroker).
   const WINDOW_MS = 1000;
+  const REPEAT_MS = 3000;
   const readAll = async (id: string) => {
     const { messages } = await post<{ messages: { id: number }[] }>("/poll-messages", { id });
     await post("/ack-messages", { id, message_ids: messages.map((m) => m.id) });
@@ -150,13 +151,13 @@ describe("wake relay", () => {
   });
 
   test("unread mail whose wake is older than the repeat limit: the next send wakes again", async () => {
-    // The test broker's repeat limit is 3000ms. A wake can go out and never be
-    // acted on (the agent's read failed); mail must not ride on it forever.
+    // A wake can go out and never be acted on (the agent's read failed); mail
+    // must not ride on it forever.
     const d = await regDesktop("cs_wake_repeat");
     const s = await regCli();
     await post("/send-message", { from_id: s.id, to_id: d.id, text: "first" });
     await waitFor(() => hitsFor(d.wake_topic!).length > 0);
-    await Bun.sleep(3000 + 200);
+    await Bun.sleep(REPEAT_MS + 200);
     await post("/send-message", { from_id: s.id, to_id: d.id, text: "second" });
     await waitFor(() => hitsFor(d.wake_topic!).length > 1);
     expect(hitsFor(d.wake_topic!).map((h) => h.body)).toEqual(["wake", "wake"]);

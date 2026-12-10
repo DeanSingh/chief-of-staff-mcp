@@ -5,6 +5,7 @@
 
 import type { HeartbeatRequest, ListPeersRequest, Peer, SetSummaryRequest } from "../shared/types.ts";
 import {
+  countUndelivered,
   db,
   deletePeer,
   selectAllPeers,
@@ -29,10 +30,8 @@ export function handleUnread(body: { pid: number }): { count: number } {
     }[]
   ).find(isSameProcess);
   if (!live) return { count: 0 };
-  const row = db.query("SELECT COUNT(*) AS n FROM messages WHERE to_id = ? AND delivered = 0").get(live.id) as {
-    n: number;
-  };
-  return { count: row.n };
+  const { n } = countUndelivered.get(live.id) as { n: number };
+  return { count: n };
 }
 
 export function handleHeartbeat(body: HeartbeatRequest): { ok: boolean; error?: string; wake_url?: string } {

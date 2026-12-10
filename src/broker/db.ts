@@ -290,6 +290,10 @@ export const selectUndelivered = db.prepare(`
   SELECT * FROM messages WHERE to_id = ? AND delivered = 0 ORDER BY sent_at ASC
 `);
 
+export const countUndelivered = db.prepare(`
+  SELECT COUNT(*) AS n FROM messages WHERE to_id = ? AND delivered = 0
+`);
+
 export const selectUndeliveredSince = db.prepare(`
   SELECT * FROM messages WHERE to_id = ? AND delivered = 0 AND id > ? ORDER BY sent_at ASC
 `);

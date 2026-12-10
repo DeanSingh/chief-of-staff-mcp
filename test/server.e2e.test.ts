@@ -550,7 +550,6 @@ describe("broker launch", () => {
       stdout: "ignore",
       stderr: "ignore",
     });
-    let brokerPid: number | undefined;
     try {
       for (let i = 0; i < 80 && !(await Bun.file(log).text()).includes("listening on"); i++) await Bun.sleep(100);
       const text = await Bun.file(log).text();
@@ -562,7 +561,7 @@ describe("broker launch", () => {
       await server.exited;
       // The broker outlives the server by design; stop it whether or not the test passed.
       const lsof = Bun.spawnSync(["lsof", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"]);
-      brokerPid = Number(lsof.stdout.toString().trim()) || undefined;
+      const brokerPid = Number(lsof.stdout.toString().trim());
       if (brokerPid) process.kill(brokerPid);
     }
   }, 15_000);
