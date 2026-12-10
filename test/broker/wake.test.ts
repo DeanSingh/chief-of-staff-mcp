@@ -149,6 +149,19 @@ describe("wake relay", () => {
     expect(hitsFor(d.wake_topic!).map((h) => h.body)).toEqual(["wake", "wake"]);
   });
 
+  test("unread mail whose wake is older than the repeat limit: the next send wakes again", async () => {
+    // The test broker's repeat limit is 3000ms. A wake can go out and never be
+    // acted on (the agent's read failed); mail must not ride on it forever.
+    const d = await regDesktop("cs_wake_repeat");
+    const s = await regCli();
+    await post("/send-message", { from_id: s.id, to_id: d.id, text: "first" });
+    await waitFor(() => hitsFor(d.wake_topic!).length > 0);
+    await Bun.sleep(3000 + 200);
+    await post("/send-message", { from_id: s.id, to_id: d.id, text: "second" });
+    await waitFor(() => hitsFor(d.wake_topic!).length > 1);
+    expect(hitsFor(d.wake_topic!).map((h) => h.body)).toEqual(["wake", "wake"]);
+  });
+
   test("mail just after a wake the agent already read gets one trailing wake when the window closes", async () => {
     const d = await regDesktop("cs_wake_trail");
     const s = await regCli();
@@ -269,6 +282,57 @@ describe("wake relay", () => {
       b.kill();
       await b.exited;
       await removeDb(ERR_DB);
+    }
+  });
+
+  test("a relay that can't be reached is logged and reported without the topic", async () => {
+    const closed = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") });
+    const deadRelay = `http://127.0.0.1:${closed.port}`;
+    closed.stop(true);
+    const DEAD_PORT = PORT + 400;
+    const DEAD_HTTP = `http://127.0.0.1:${DEAD_PORT}`;
+    const DEAD_DB = `${import.meta.dir}/.test-broker-dead-${DEAD_PORT}.db`;
+    const b = Bun.spawn(["bun", `${ROOT}/broker.ts`], {
+      env: {
+        ...BROKER_ENV,
+        CLAUDE_PEERS_PORT: String(DEAD_PORT),
+        CLAUDE_PEERS_DB: DEAD_DB,
+        CLAUDE_PEERS_WAKE_RELAY: deadRelay,
+      },
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+    try {
+      for (let i = 0; i < 50; i++) {
+        try {
+          if ((await fetch(`${DEAD_HTTP}/health`)).ok) break;
+        } catch {}
+        await Bun.sleep(100);
+      }
+      const d = await regDesktop("cs_wake_dead", DEAD_HTTP, DEAD_DB);
+      const s = await regCli(DEAD_HTTP, DEAD_DB);
+      await postTo(DEAD_HTTP, DEAD_DB, "/send-message", { from_id: s.id, to_id: d.id, text: "x" });
+      let failure: { error: string } | null = null;
+      for (let t = 0; t < 3000 && !failure; t += 50) {
+        failure = (await postTo<{ relay_failure: { error: string } | null }>(DEAD_HTTP, DEAD_DB, "/wake-status", {}))
+          .relay_failure;
+        if (!failure) await Bun.sleep(50);
+      }
+      expect(failure).not.toBeNull();
+      expect(failure!.error).not.toContain(d.wake_topic!);
+      expect(failure!.error).not.toContain(deadRelay);
+      b.kill();
+      const err = await new Response(b.stderr as ReadableStream).text();
+      expect(err).toContain("wake publish failed:");
+      expect(err).not.toContain(d.wake_topic!);
+    } finally {
+      b.kill();
+      await b.exited;
+      for (const suffix of ["", "-wal", "-shm", ".secret"]) {
+        try {
+          await Bun.file(DEAD_DB + suffix).delete();
+        } catch {}
+      }
     }
   });
 

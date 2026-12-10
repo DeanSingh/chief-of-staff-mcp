@@ -6,6 +6,14 @@ Notable changes. There are no tagged releases yet; `main` is the release.
 
 ### Changed
 
+- A send to a Desktop peer wakes it only when its inbox was empty, or its
+  last wake failed or is over 10 minutes old (`CLAUDE_PEERS_WAKE_REPEAT_MS`).
+  Waking on every send spent ntfy.sh's anonymous daily quota, after which
+  every wake was refused with HTTP 429 (#32).
+- A broker the server launches appends its stderr to
+  `~/.claude-peers-broker.log` (`CLAUDE_PEERS_BROKER_LOG`) instead of
+  inheriting the server's, which nothing read once that server exited (#32).
+
 - The `Stop` hook's "turn ended" event is `debug`, not `info`, so the
   default digest leaves it out (#24).
 - The wake copy tells Desktop agents to keep the Monitor running silently:
@@ -25,6 +33,9 @@ Notable changes. There are no tagged releases yet; `main` is the release.
 
 ### Added
 
+- `/wake-status` reports a run of refused relay publishes as
+  `relay_failure`, and `bun cli.ts desktop-wake` prints it. The broker logs
+  the first failure of a run and the recovery, not every publish (#32).
 - `/claim-cos` and `/release-cos`: type one in a CLI session to make it the
   chief of staff, or give the role up. The hook carries it out and blocks the
   prompt, only when the session has a terminal, so an agent can't run it

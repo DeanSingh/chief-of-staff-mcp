@@ -22,3 +22,6 @@ if (WAKE_RELAY !== "off" && !WAKE_ON) {
   );
 }
 export const WAKE_COALESCE_MS = Number(process.env.CLAUDE_PEERS_WAKE_COALESCE_MS) || 10_000;
+// How long mail to an inbox that is already unread rides on its last wake
+// before a send wakes it again (see wakeForMail).
+export const WAKE_REPEAT_MS = Number(process.env.CLAUDE_PEERS_WAKE_REPEAT_MS) || 10 * 60_000;

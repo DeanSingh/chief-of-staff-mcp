@@ -2,7 +2,7 @@
  * Wake mode and the outbound wake relay for Desktop/Cowork sessions.
  */
 
-import { WAKE_COALESCE_MS, WAKE_ON, WAKE_RELAY, WAKE_RELAY_ENV } from "./config.ts";
+import { WAKE_COALESCE_MS, WAKE_ON, WAKE_RELAY, WAKE_RELAY_ENV, WAKE_REPEAT_MS } from "./config.ts";
 import { db } from "./db.ts";
 
 // --- Wake mode ---
@@ -130,23 +130,28 @@ function wakeTopicFor(token: string): string | undefined {
   return topic;
 }
 
-// Topics woken for mail the agent hasn't read yet. Once woken, the agent reads
-// its whole inbox, so more mail before then needs no wake of its own: waking
-// on every send spent the relay's daily quota (ntfy.sh allows about 250 a day
-// per IP) by mid-afternoon. A topic leaves the set when its wake fails, so the
-// next send tries again. Memory only: after a broker restart the next send
-// wakes once more, which is harmless.
-const woken = new Set<string>();
+// When each topic was last woken for mail. A woken agent reads its whole
+// inbox, so mail that lands while earlier mail is still unread rides on that
+// wake: waking on every send spent the relay's anonymous daily quota by
+// mid-afternoon. The ride lasts WAKE_REPEAT_MS, not until the mail is read,
+// so a wake that went out but was never acted on (the agent's read failed, or
+// mail landed between its poll and its ack) is repeated by the next send
+// after that. An identity nobody reads any more therefore costs at most one
+// wake per WAKE_REPEAT_MS, and only while mail is sent to it. A failed
+// publish forgets the topic, so the next send tries again. Memory only: after
+// a broker restart the next send wakes once more, which is harmless.
+const lastWoken = new Map<string, number>();
 
 /**
  * Wake a topic for new mail. `olderUnread` says whether the recipient already
- * had unread mail before this message: if it did and was woken for it, this
- * message rides on that wake. Mail sent to an identity nobody reads any more
- * therefore costs one wake, not one per message.
+ * had unread mail before this message: if it did and was woken for it within
+ * WAKE_REPEAT_MS, this message rides on that wake.
  */
 export function wakeForMail(topic: string, olderUnread: boolean): void {
-  if (olderUnread && woken.has(topic)) return;
-  woken.add(topic);
+  const now = Date.now();
+  const last = lastWoken.get(topic);
+  if (olderUnread && last !== undefined && now - last < WAKE_REPEAT_MS) return;
+  lastWoken.set(topic, now);
   publishWake(topic);
 }
 
@@ -183,7 +188,7 @@ type RelayFailure = { error: string; since: string; failures: number };
 let relayFailure: RelayFailure | null = null;
 
 function relayFailed(topic: string, body: "wake" | "off", error: string): void {
-  if (body === "wake") woken.delete(topic);
+  if (body === "wake") lastWoken.delete(topic);
   // Log the first failure of a run and the recovery, not every send in between.
   if (!relayFailure) {
     console.error(`[claude-peers broker] wake publish failed: ${error}`);
@@ -214,5 +219,8 @@ function postWake(topic: string, body: "wake" | "off" = "wake"): void {
         );
       return r.body?.cancel();
     })
-    .catch((e) => relayFailed(topic, body, String(e)));
+    // Only the error's name and code: a thrown fetch's message can carry the URL, and so the topic.
+    .catch((e: { name?: string; code?: string }) =>
+      relayFailed(topic, body, `${e?.name ?? "Error"}${e?.code ? ` (${e.code})` : ""}`),
+    );
 }
