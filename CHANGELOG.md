@@ -6,6 +6,13 @@ Notable changes. There are no tagged releases yet; `main` is the release.
 
 ### Changed
 
+- A broker that can't take its port exits before its startup sweep and
+  `VACUUM`, so the extra brokers started when every server sees the broker
+  die no longer touch the live broker's DB (#35).
+- The servers' debug log (`~/.claude-peers.log`) is moved to `.1` past 10 MB
+  (`CLAUDE_PEERS_LOG_MAX_BYTES`), keeping one generation. It had grown to
+  125 MB (#35).
+
 - A Desktop session with no claude-peers call for 72 hours
   (`CLAUDE_PEERS_DESKTOP_IDLE_MS`) is no longer heartbeated, so the broker
   reaps it and it leaves `list_peers`. The shared Desktop server kept every
@@ -46,6 +53,8 @@ Notable changes. There are no tagged releases yet; `main` is the release.
 
 ### Added
 
+- The broker names the commit it runs (`+dirty` if tracked files differ) in
+  its startup log line and in `/health`; `bun cli.ts status` prints it (#35).
 - `/wake-status` reports a run of refused relay publishes as
   `relay_failure`, and `bun cli.ts desktop-wake` prints it. The broker logs
   the first failure of a run and the recovery, not every publish (#32).

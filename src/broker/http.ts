@@ -33,6 +33,7 @@ import {
 import { handleHeartbeat, handleListPeers, handleSetSummary, handleUnread, handleUnregister } from "./peers.ts";
 import { handleAnswerRequest, handleCloseRequests, handleEscalateRequest, handleRequestInput } from "./requests.ts";
 import { handleWakeMode, handleWakeStatus } from "./wake.ts";
+import { CODE_VERSION } from "./version.ts";
 
 // --- HTTP Server ---
 
@@ -187,7 +188,7 @@ function watchUpgrade(req: Request, server: Server<WatchData>, path: string): Re
 function handleGet(req: Request, server: Server<WatchData>, path: string): Response | undefined {
   if (path.startsWith("/watch/")) return watchUpgrade(req, server, path);
   if (path === "/health") {
-    return Response.json({ status: "ok", peers: (selectAllPeers.all() as Peer[]).length });
+    return Response.json({ status: "ok", peers: (selectAllPeers.all() as Peer[]).length, code: CODE_VERSION });
   }
   return new Response("claude-peers broker", { status: 200 });
 }
