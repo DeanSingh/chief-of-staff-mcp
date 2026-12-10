@@ -42,10 +42,12 @@ export const HEARTBEAT_INTERVAL_MS = Math.max(1000, Number(process.env.CLAUDE_PE
 // heartbeated, so the broker reaps it (30 min later) and it drops out of
 // list_peers. One server serves every Desktop session it has ever seen, and
 // heartbeating them all kept abandoned identities listed, and collecting mail,
-// for as long as Desktop ran. A day covers an agent left idle overnight; its
-// next call registers it again under the same id. A session with its wake
-// Monitor armed calls check_messages every 30 min, so it never goes idle.
-export const DESKTOP_IDLE_MS = Number(process.env.CLAUDE_PEERS_DESKTOP_IDLE_MS) || 24 * 60 * 60_000;
+// for as long as Desktop ran. 72h matches how long the broker keeps
+// undelivered mail, and covers an agent left idle over a weekend (a reaped id
+// refuses new mail); its next call registers it again under the same id. A
+// session with its wake Monitor armed calls check_messages every 30 min, so it
+// never goes idle.
+export const DESKTOP_IDLE_MS = Number(process.env.CLAUDE_PEERS_DESKTOP_IDLE_MS) || 72 * 60 * 60_000;
 export const BROKER_SCRIPT = new URL("../../broker.ts", import.meta.url).pathname;
 // Where a broker this server launches writes its stderr. Inheriting ours lost
 // it: the broker outlives the server that started it, and its errors (a relay

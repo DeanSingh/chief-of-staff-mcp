@@ -22,7 +22,7 @@ Available tools:
 DESKTOP/COWORK SESSIONS ONLY — before doing anything else:
 - This MCP server is shared across ALL Desktop/Cowork sessions on the machine. You MUST pass \`peer_session\` on every tool call EXCEPT list_peers, or your call will error out.
 - The parameter is \`peer_session\`, NOT \`session_id\`. Claude Desktop reserves the name \`session_id\` and strips it in transit, so a value passed under that name never arrives.
-- To get your peer_session: call \`claim_session\` with a short label for this session (e.g. "PM agent"). It returns a token like "cs_1a2b3c4d5e6f" — that token is your peer_session.
+- To get your peer_session: call \`claim_session\` with a short label for this session (e.g. "PM agent"). It returns a token, "cs_" followed by 12 hex characters, that is your peer_session.
 - Do NOT use \`pwd\` as your peer_session. Every cloud Cowork session runs in /home/claude, so keying on it makes all cloud sessions share ONE identity: summaries overwrite each other and messages come back to the sender instead of reaching the intended agent. The server rejects it.
 - Remember your peer_session for the entire conversation and pass it consistently. If you are told to claim your session again, pass your token to claim_session as \`peer_session\`: you keep your peer ID and its mail. Only a claim without it creates a new peer identity.
 

@@ -337,6 +337,19 @@ describe("claim_session with a token", () => {
       expect(madeUp).toContain("Session claimed.");
       expect(madeUp).toMatch(/cs_[0-9a-f]{12}/);
       expect(madeUp).not.toContain("/sessions/foo");
+
+      // The example token older instructions printed is shaped like a minted
+      // one, but every agent that copied it would share it: it never resumes.
+      const example = await desk.call("claim_session", { label: "e2e reclaim", peer_session: "cs_1a2b3c4d5e6f" });
+      expect(example).toContain("Session claimed.");
+      expect(example.match(/cs_[0-9a-f]{12}/g)?.every((t) => t !== "cs_1a2b3c4d5e6f")).toBe(true);
+      const copied = await desk.call("set_summary", { summary: "x", peer_session: "cs_1a2b3c4d5e6f" });
+      expect(copied).toContain("not a token minted for you");
+
+      // Our own copy shows no value that would work as a token.
+      const missing = await desk.call("send_message", { to_id: id, message: "x" });
+      expect(missing).toContain("peer_session");
+      expect(missing).not.toMatch(/cs_[0-9a-f]{12}/);
     } finally {
       desk.stop();
     }

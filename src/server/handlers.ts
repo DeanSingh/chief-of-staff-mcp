@@ -14,10 +14,12 @@ import {
   cliRegisterBody,
   desktopRegisterBody,
   getDesktopPeerId,
+  isExampleToken,
   isMintedToken,
   isAmbiguousSession,
   mintSessionToken,
   resolvableSession,
+  TOKEN_PLACEHOLDER,
 } from "./sessions.ts";
 import { desktopPeers, state } from "./state.ts";
 import { offerCos, servesCos } from "./role.ts";
@@ -42,7 +44,7 @@ NOTE: the parameter is \`${SESSION_PARAM}\`, NOT \`session_id\`. Claude Desktop'
 
 To get your ${SESSION_PARAM}:
 1. Call claim_session({ "label": "<short name for this session, e.g. PM agent>" }).
-2. It returns a token like "cs_1a2b3c4d5e6f".
+2. It returns your token: "cs_" followed by 12 hex characters.
 3. Pass that token as \`${SESSION_PARAM}\` on every claude-peers tool call.
 
 Do NOT use \`pwd\` — every cloud Cowork session shares /home/claude, so it cannot tell sessions apart and the server rejects it.
@@ -50,7 +52,7 @@ Do NOT use \`pwd\` — every cloud Cowork session shares /home/claude, so it can
 Example:
   ${toolName}({
     ${exampleArgs}
-    "${SESSION_PARAM}": "cs_1a2b3c4d5e6f"
+    "${SESSION_PARAM}": "${TOKEN_PLACEHOLDER}"
   })
 
 Retry this call with ${SESSION_PARAM} included.`;
@@ -59,11 +61,15 @@ Retry this call with ${SESSION_PARAM} included.`;
 function ambiguousSessionError(toolName: string, value: string): string {
   return `❌ claude-peers: "${value}" is not a unique session identifier, so "${toolName}" was rejected.
 
-Every cloud Cowork session runs with this same working directory. If sessions keyed on it, they would all share ONE peer identity: your summary would overwrite another agent's, and a message addressed to that peer could be delivered back to you instead of the agent you meant to reach.
+${
+  isExampleToken(value)
+    ? "That is the example from claude-peers' own instructions, not a token minted for you. Every session that copied it would share it"
+    : "Every cloud Cowork session runs with this same working directory. If sessions keyed on it, they would all share"
+} ONE peer identity: your summary would overwrite another agent's, and a message addressed to that peer could be delivered back to you instead of the agent you meant to reach.
 
 Fix — claim your own identity, then reuse it:
 1. Call claim_session({ "label": "<short name for this session, e.g. PM agent>" }).
-2. It returns a token like "cs_1a2b3c4d5e6f".
+2. It returns your token: "cs_" followed by 12 hex characters.
 3. Pass that token as \`${SESSION_PARAM}\` on EVERY later claude-peers call, including a retry of this one.
 4. Remember the token for the whole conversation. If you are told to claim again, pass it to claim_session as \`${SESSION_PARAM}\` to keep your peer ID. Only a claim without it creates a new peer identity.`;
 }
