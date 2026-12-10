@@ -38,6 +38,16 @@ export const SESSION_KEY = process.env.CLAUDE_CODE_SESSION_ID || undefined;
 export const POLL_INTERVAL_MS = 1000;
 // Floor of 1s: a bad override must not turn the heartbeat into a busy loop on the broker.
 export const HEARTBEAT_INTERVAL_MS = Math.max(1000, Number(process.env.CLAUDE_PEERS_HEARTBEAT_MS) || 15_000);
+// A Desktop session with no claude-peers call for this long stops being
+// heartbeated, so the broker reaps it (30 min later) and it drops out of
+// list_peers. One server serves every Desktop session it has ever seen, and
+// heartbeating them all kept abandoned identities listed, and collecting mail,
+// for as long as Desktop ran. 72h matches how long the broker keeps
+// undelivered mail, and covers an agent left idle over a weekend (a reaped id
+// refuses new mail); its next call registers it again under the same id. A
+// session with its wake Monitor armed calls check_messages every 30 min, so it
+// never goes idle.
+export const DESKTOP_IDLE_MS = Number(process.env.CLAUDE_PEERS_DESKTOP_IDLE_MS) || 72 * 60 * 60_000;
 export const BROKER_SCRIPT = new URL("../../broker.ts", import.meta.url).pathname;
 // Where a broker this server launches writes its stderr. Inheriting ours lost
 // it: the broker outlives the server that started it, and its errors (a relay

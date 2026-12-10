@@ -109,8 +109,26 @@ export function getTty(): string | null {
  */
 const AMBIGUOUS_SESSION_PATHS = new Set(["/home/claude", "/", "/root", "/app"]);
 
+/**
+ * What our own copy shows where a token goes. It must never work as a token:
+ * every agent that copied it would share one identity.
+ */
+export const TOKEN_PLACEHOLDER = "<the token claim_session returned>";
+
+/**
+ * Example values that are refused like the shared paths above. The first is
+ * the example token servers printed before #34; sessions already hold that
+ * copy, and it is shaped like a minted token, so it would otherwise resolve.
+ */
+const EXAMPLE_TOKENS = new Set(["cs_1a2b3c4d5e6f", TOKEN_PLACEHOLDER]);
+
+/** A value copied from our own examples, not minted for this session. */
+export function isExampleToken(value: string): boolean {
+  return EXAMPLE_TOKENS.has(value.trim());
+}
+
 export function isAmbiguousSession(value: string): boolean {
-  return AMBIGUOUS_SESSION_PATHS.has(value.trim().replace(/\/+$/, "") || "/");
+  return isExampleToken(value) || AMBIGUOUS_SESSION_PATHS.has(value.trim().replace(/\/+$/, "") || "/");
 }
 
 /**
@@ -126,6 +144,11 @@ export function resolvableSession(value: string | undefined): string | undefined
 /** Mints an unguessable, collision-free session token. */
 export function mintSessionToken(): string {
   return `cs_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+}
+
+/** Shaped like a token mintSessionToken made: the only kind claim_session will resume. */
+export function isMintedToken(value: string | undefined): boolean {
+  return value !== undefined && /^cs_[0-9a-f]{12}$/.test(value);
 }
 
 /**
@@ -160,6 +183,6 @@ export async function getDesktopPeerId(sessionId: string): Promise<PeerId> {
   if (!reg.restored_summary && PEER_NAME) {
     await brokerFetch("/set-summary", { id: reg.id, summary: PEER_NAME }, reg.id).catch(() => {});
   }
-  desktopPeers.set(sessionId, { peerId: reg.id, summary, wakeUrl: reg.wake_url });
+  desktopPeers.set(sessionId, { peerId: reg.id, summary, wakeUrl: reg.wake_url, lastActive: Date.now() });
   return reg.id;
 }

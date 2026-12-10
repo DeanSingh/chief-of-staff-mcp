@@ -6,7 +6,13 @@ import { tightenLogFile, toolCallLogLine } from "../src/server/log.ts";
 import { SERVER_INSTRUCTIONS, mcp } from "../src/server/mcp.ts";
 import { noteRole, offerCos, servesCos } from "../src/server/role.ts";
 import { state } from "../src/server/state.ts";
-import { cliRegisterBody, desktopRegisterBody, isAmbiguousSession, resolvableSession } from "../src/server/sessions.ts";
+import {
+  cliRegisterBody,
+  desktopRegisterBody,
+  isAmbiguousSession,
+  resolvableSession,
+  TOKEN_PLACEHOLDER,
+} from "../src/server/sessions.ts";
 import { SESSION_ID_REQUIRED_TOOLS, SESSION_PARAM, buildTools } from "../src/server/tools.ts";
 import {
   WAKE_OFF_LINE,
@@ -172,7 +178,15 @@ describe("ambiguous session keys are refused, not aliased", () => {
   }
 
   // Local Cowork sandboxes get genuinely distinct paths and must keep working.
-  for (const path of ["/sessions/busy-peaceful-goodall", "/home/claude/project", "cs_1a2b3c4d5e6f"]) {
+  // Copied from our own instructions, not minted: every copier would share one identity.
+  for (const example of ["cs_1a2b3c4d5e6f", TOKEN_PLACEHOLDER]) {
+    test(`the example ${example} is rejected as a session key`, () => {
+      expect(isAmbiguousSession(example)).toBe(true);
+      expect(resolvableSession(example)).toBeUndefined();
+    });
+  }
+
+  for (const path of ["/sessions/busy-peaceful-goodall", "/home/claude/project", "cs_0123456789ab"]) {
     test(`${path} is accepted as a session key`, () => {
       expect(isAmbiguousSession(path)).toBe(false);
     });
@@ -190,6 +204,11 @@ describe("ambiguous session keys are refused, not aliased", () => {
     const tool = desktopTools.find((t) => t.name === "claim_session")!;
     expect(tool.inputSchema.required ?? []).not.toContain(SESSION_PARAM);
     expect(tool.inputSchema.required ?? []).toContain("label");
+  });
+
+  test("claim_session accepts an existing token, so a re-claim can keep its identity", () => {
+    const tool = desktopTools.find((t) => t.name === "claim_session")!;
+    expect(Object.keys(tool.inputSchema.properties ?? {})).toContain(SESSION_PARAM);
   });
 });
 
@@ -324,7 +343,7 @@ describe("wake instructions", () => {
   test("an ambiguous peer_session resolves to no identity (so list_peers can't hand out a shared topic)", async () => {
     expect(resolvableSession("/home/claude")).toBeUndefined();
     expect(resolvableSession("/home/claude/")).toBeUndefined();
-    expect(resolvableSession("cs_1a2b3c4d5e6f")).toBe("cs_1a2b3c4d5e6f");
+    expect(resolvableSession("cs_0123456789ab")).toBe("cs_0123456789ab");
     expect(resolvableSession(undefined)).toBeUndefined();
   });
 });

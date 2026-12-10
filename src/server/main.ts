@@ -8,6 +8,7 @@ import type { RegisterResponse } from "../shared/types.ts";
 import { brokerFetch, ensureBroker, isNotFound, remember } from "./client.ts";
 import {
   DEBUG_LOG_PATH,
+  DESKTOP_IDLE_MS,
   HEARTBEAT_INTERVAL_MS,
   HOST_PID,
   PEER_NAME,
@@ -125,7 +126,15 @@ export async function main() {
     if (state.myId) {
       beats.push(heartbeatHost().catch(() => {}));
     }
+    const now = Date.now();
     for (const [sessionId, entry] of desktopPeers) {
+      // Idle too long: stop keeping it alive. The broker reaps it; its next
+      // call re-registers it, and desktop_tokens hands back the same id.
+      if (now - entry.lastActive > DESKTOP_IDLE_MS) {
+        desktopPeers.delete(sessionId);
+        log(`Desktop session ${entry.peerId} idle past ${DESKTOP_IDLE_MS} ms: no longer heartbeated`);
+        continue;
+      }
       beats.push(
         brokerFetch<{ wake_url?: string; cos?: boolean }>("/heartbeat", { id: entry.peerId }, entry.peerId)
           .then((r) => {
@@ -148,6 +157,7 @@ export async function main() {
               peerId: reg.id,
               summary: entry.summary,
               wakeUrl: reg.wake_url ?? entry.wakeUrl,
+              lastActive: entry.lastActive,
             });
             log(`Re-registered a reaped desktop session as peer ${reg.id}`);
           })

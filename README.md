@@ -94,7 +94,7 @@ A **broker daemon** runs on `localhost:7899` with a SQLite database. Each Claude
                       Claude A         Claude B
 ```
 
-The broker auto-launches when the first session starts. It cleans up dead peers automatically. Everything is localhost-only.
+The broker auto-launches when the first session starts, and again whenever a running session finds it gone (a crash, or `kill-broker`), so restarting it is `kill-broker` alone. It cleans up dead peers automatically. Everything is localhost-only.
 
 ### Decision queue
 
@@ -128,7 +128,7 @@ Within one heartbeat (15 s) that session's server offers it four tools:
 | `ack_digest`       | Move its cursor, so the next digest starts there                                        |
 
 - **One at a time.** Naming a new chief of staff takes the role from the old one. Only you set it, with `/claim-cos` or this command: no tool, registration or peer message can, and every change is a `notice` event in the digest. Naming by part of a summary still asks for the id, because summaries are written by agents.
-- **It stays with the session.** A CLI session keeps it across restarts, `/resume` and `/clear`. A Desktop session keeps it while it keeps its `peer_session` token; a new `claim_session` is a new peer, even with the same label, and must be named again.
+- **It stays with the session.** A CLI session keeps it across restarts, `/resume` and `/clear`. A Desktop session keeps it while it keeps its `peer_session` token, including through a `claim_session` that passes that token; a claim without the token is a new peer, even with the same label, and must be named again.
 - **Desktop sessions share a server.** Every Desktop session runs through one claude-peers server, and the tool list is per server, so when the chief of staff is a Desktop session every Desktop session sees the four tools. Only the chief of staff can use them: the broker refuses the rest.
 - **Permissions stay with you.** `answer_request` answers questions; it can never approve a permission prompt, which only you can answer in that session.
 
@@ -214,7 +214,7 @@ bun cli.ts install-hooks   # adds the hooks to ~/.claude/settings.json and /desk
 
 ### Desktop / Cowork identity
 
-Desktop runs several MCP server processes per session and respawns them when its device bridge reconnects. A Desktop session therefore claims a `peer_session` token (`claim_session`) and the **broker** keys the peer on that token, so the same peer id comes back from any process — no identity rotation. Desktop peers are reaped only by heartbeat timeout (30 min), never by pid liveness, because their pid is just whichever bridge process last served them.
+Desktop runs several MCP server processes per session and respawns them when its device bridge reconnects. A Desktop session therefore claims a `peer_session` token (`claim_session`) and the **broker** keys the peer on that token, so the same peer id comes back from any process — no identity rotation. Desktop peers are reaped only by heartbeat timeout (30 min), never by pid liveness, because their pid is just whichever bridge process last served them. A session told to claim again keeps its id by passing its token to `claim_session`. The server heartbeats a Desktop session only while it is active: after 72 hours with no claude-peers call (`CLAUDE_PEERS_DESKTOP_IDLE_MS`, matching how long undelivered mail is kept) it is left to be reaped, so abandoned identities drop out of `list_peers` instead of collecting mail. Its next call registers it again under the same id. A session with its wake Monitor armed calls `check_messages` every 30 min, so it never goes idle.
 
 ## Auto-summary
 
@@ -236,7 +236,7 @@ bun cli.ts watch <id>        # print a line per inbound message (for Monitor)
 bun cli.ts digest            # the decision queue: waiting requests and recent events (--since, --limit, --level, --json)
 bun cli.ts cos [peer]        # show or name the chief of staff (--clear for none)
 bun cli.ts install-hooks     # register the identity, unread-mail and decision-queue hooks
-bun cli.ts kill-broker       # stop the broker
+bun cli.ts kill-broker       # stop the broker (running sessions start a new one)
 bun cli.ts desktop-wake      # show or switch Desktop agents' wake mode (see above)
 ```
 
