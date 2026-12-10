@@ -266,6 +266,77 @@ describe("desktop sessions after a reap", () => {
   }, 30_000);
 });
 
+describe("desktop sessions that go idle", () => {
+  // A Desktop server serves every session it has ever seen. Heartbeating all
+  // of them kept abandoned identities alive forever, collecting mail nobody
+  // reads. An idle session is dropped instead, and comes back on its next call.
+  test("an idle session is no longer kept alive; an active one is; the idle one returns with the same id", async () => {
+    const desk = new McpClient({
+      ...ENV,
+      CLAUDE_PEERS_PEER_TYPE: "desktop",
+      CLAUDE_PEERS_HEARTBEAT_MS: "500",
+      CLAUDE_PEERS_DESKTOP_IDLE_MS: "1500",
+    });
+    try {
+      await desk.init();
+      const a = await desk.call("claim_session", { label: "e2e idle" });
+      const tokenA = a.match(/cs_[0-9a-f]{12}/)![0];
+      const idA = a.match(/Your peer ID is (\w+)/)![1]!;
+      const b = await desk.call("claim_session", { label: "e2e busy" });
+      const tokenB = b.match(/cs_[0-9a-f]{12}/)![0];
+      const idB = b.match(/Your peer ID is (\w+)/)![1]!;
+      const sender = await registerDesktop("cs_eeeeeeeeeeee");
+
+      // A goes quiet past the limit; B keeps calling.
+      for (let t = 0; t < 2500; t += 400) {
+        await desk.call("check_messages", { peer_session: tokenB });
+        await Bun.sleep(400);
+      }
+      // The broker reaps both, as it does after 30 min without a heartbeat.
+      await asPeer("/unregister", idA, { id: idA });
+      await asPeer("/unregister", idB, { id: idB });
+      await Bun.sleep(1500); // three heartbeats
+
+      expect((await asPeer("/send-message", sender, { from_id: sender, to_id: idA, text: "x" })).ok).toBe(false);
+      expect((await asPeer("/send-message", sender, { from_id: sender, to_id: idB, text: "y" })).ok).toBe(true);
+
+      // A's next call brings it back under the same id.
+      await desk.call("set_summary", { summary: "e2e idle, back", peer_session: tokenA });
+      const sent = await asPeer("/send-message", sender, { from_id: sender, to_id: idA, text: "welcome back" });
+      expect(sent.ok).toBe(true);
+      expect(await desk.call("check_messages", { peer_session: tokenA })).toContain("welcome back");
+    } finally {
+      desk.stop();
+    }
+  }, 30_000);
+});
+
+describe("claim_session with a token", () => {
+  // Told to "claim your session" again, an agent that still holds its token
+  // must keep its id: a new one strands mail sent to the old.
+  test("passing the session's token keeps its peer id and its mail; omitting it mints a new one", async () => {
+    const desk = new McpClient({ ...ENV, CLAUDE_PEERS_PEER_TYPE: "desktop" });
+    try {
+      await desk.init();
+      const first = await desk.call("claim_session", { label: "e2e reclaim" });
+      const token = first.match(/cs_[0-9a-f]{12}/)![0];
+      const id = first.match(/Your peer ID is (\w+)/)![1]!;
+      const sender = await registerDesktop("cs_ffffffffffff");
+      await asPeer("/send-message", sender, { from_id: sender, to_id: id, text: "before the re-claim" });
+
+      const again = await desk.call("claim_session", { label: "e2e reclaim", peer_session: token });
+      expect(again).toContain(`Your peer ID is ${id}`);
+      expect(again).toContain(token);
+      expect(await desk.call("check_messages", { peer_session: token })).toContain("before the re-claim");
+
+      const fresh = await desk.call("claim_session", { label: "e2e reclaim" });
+      expect(fresh).not.toContain(`Your peer ID is ${id}`);
+    } finally {
+      desk.stop();
+    }
+  }, 30_000);
+});
+
 describe("tool dispatch", () => {
   // Tool names come from the client: one that is an Object prototype key must
   // be as unknown as any other, not dispatched to a built-in.
@@ -565,4 +636,48 @@ describe("broker launch", () => {
       if (brokerPid) process.kill(brokerPid);
     }
   }, 15_000);
+});
+
+describe("broker respawn", () => {
+  // Servers started the broker only at their own startup, so after a crash or
+  // kill-broker every peer failed until someone started one by hand.
+  test("a server whose broker dies starts a new one and carries on", async () => {
+    const port = freePort();
+    const db = join(DIR, "respawn.db");
+    const env = {
+      ...ENV,
+      CLAUDE_PEERS_PORT: String(port),
+      CLAUDE_PEERS_DB: db,
+      CLAUDE_PEERS_BROKER_LOG: join(DIR, "respawn-broker.log"),
+      CLAUDE_PEERS_PEER_TYPE: "cli",
+      CLAUDE_PEERS_NAME: "e2e respawn",
+      CLAUDE_CODE_SESSION_ID: `e2e-respawn-${port}`,
+    };
+    const listener = () =>
+      Number(
+        Bun.spawnSync(["lsof", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"])
+          .stdout.toString()
+          .trim(),
+      );
+    const cli = new McpClient(env);
+    try {
+      await cli.init();
+      const first = listener();
+      expect(first).toBeGreaterThan(0);
+      process.kill(first);
+      let second = 0;
+      for (let i = 0; i < 100 && !(second && second !== first); i++) {
+        await Bun.sleep(100);
+        second = listener();
+      }
+      expect(second).toBeGreaterThan(0);
+      expect(second).not.toBe(first);
+      expect(await cli.call("check_messages", {})).toContain("No new messages");
+    } finally {
+      cli.stop();
+      await cli.proc.exited;
+      const pid = listener();
+      if (pid) process.kill(pid);
+    }
+  }, 30_000);
 });

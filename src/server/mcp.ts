@@ -24,7 +24,7 @@ DESKTOP/COWORK SESSIONS ONLY — before doing anything else:
 - The parameter is \`peer_session\`, NOT \`session_id\`. Claude Desktop reserves the name \`session_id\` and strips it in transit, so a value passed under that name never arrives.
 - To get your peer_session: call \`claim_session\` with a short label for this session (e.g. "PM agent"). It returns a token like "cs_1a2b3c4d5e6f" — that token is your peer_session.
 - Do NOT use \`pwd\` as your peer_session. Every cloud Cowork session runs in /home/claude, so keying on it makes all cloud sessions share ONE identity: summaries overwrite each other and messages come back to the sender instead of reaching the intended agent. The server rejects it.
-- Remember your peer_session for the entire conversation and pass it consistently. Call claim_session again only if you have genuinely lost the token — each claim creates a new peer identity.
+- Remember your peer_session for the entire conversation and pass it consistently. If you are told to claim your session again, pass your token to claim_session as \`peer_session\`: you keep your peer ID and its mail. Only a claim without it creates a new peer identity.
 
 CRITICAL FIRST STEPS — do these immediately when you start:
 1. (Desktop only) Call \`claim_session\` with a short label to get your peer_session token.

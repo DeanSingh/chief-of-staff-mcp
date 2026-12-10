@@ -54,13 +54,53 @@ export function isNotFound(e: unknown): boolean {
 
 /** POST to the broker; `as` names the peer the call acts for. */
 export async function brokerFetch<T>(path: string, body: unknown, as?: PeerId | null): Promise<T> {
-  const res = await fetch(`${BROKER_URL}${path}`, {
-    method: "POST",
-    headers: authHeaders(as ? credentials.get(as) : undefined),
-    body: JSON.stringify(body),
-  });
+  const post = () =>
+    fetch(`${BROKER_URL}${path}`, {
+      method: "POST",
+      headers: authHeaders(as ? credentials.get(as) : undefined),
+      body: JSON.stringify(body),
+    });
+  let res: Response;
+  try {
+    res = await post();
+  } catch (e) {
+    // Nothing listening: the broker died (a crash, or kill-broker). Start one
+    // and try once more. Peers re-register on their next heartbeat's 404.
+    if (!(await restartBroker())) throw e;
+    res = await post();
+  }
   if (!res.ok) throw new BrokerError(path, res.status, await res.text());
   return res.json() as Promise<T>;
+}
+
+// One restart attempt at a time per server, and none within RESTART_BACKOFF_MS
+// of a failed one: the 1s poll loop must not spawn a broker every second when
+// one can't start.
+const RESTART_BACKOFF_MS = 30_000;
+let restarting: Promise<boolean> | null = null;
+let lastFailedRestart = 0;
+
+/** Starts the broker if it isn't answering. True when one is up afterwards. */
+function restartBroker(): Promise<boolean> {
+  if (restarting) return restarting;
+  if (Date.now() - lastFailedRestart < RESTART_BACKOFF_MS) return Promise.resolve(false);
+  restarting = (async () => {
+    // Every server sees the broker go at once. A random wait lets the first
+    // one's broker come up, so most of the others find it instead of each
+    // spawning one that loses the port.
+    await Bun.sleep(Math.random() * 1000);
+    try {
+      await ensureBroker();
+      return true;
+    } catch (e) {
+      log(`Broker restart failed: ${e instanceof Error ? e.message : String(e)}`);
+      lastFailedRestart = Date.now();
+      return false;
+    }
+  })().finally(() => {
+    restarting = null;
+  });
+  return restarting;
 }
 
 async function isBrokerAlive(): Promise<boolean> {

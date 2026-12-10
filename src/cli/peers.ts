@@ -118,7 +118,9 @@ export async function killBroker(): Promise<void> {
     for (const pid of pids) {
       process.kill(parseInt(pid, 10), "SIGTERM");
     }
-    console.log("Broker stopped.");
+    console.log(
+      "Broker stopped. Running sessions start a new one (from the code now on disk) on their next request, within seconds.",
+    );
   } catch {
     console.log("Broker is not running.");
   }

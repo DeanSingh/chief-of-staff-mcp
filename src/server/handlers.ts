@@ -64,7 +64,7 @@ Fix — claim your own identity, then reuse it:
 1. Call claim_session({ "label": "<short name for this session, e.g. PM agent>" }).
 2. It returns a token like "cs_1a2b3c4d5e6f".
 3. Pass that token as \`${SESSION_PARAM}\` on EVERY later claude-peers call, including a retry of this one.
-4. Remember the token for the whole conversation. If you lose it, call claim_session again — but reuse it whenever you still have it, since each claim creates a new peer identity.`;
+4. Remember the token for the whole conversation. If you are told to claim again, pass it to claim_session as \`${SESSION_PARAM}\` to keep your peer ID. Only a claim without it creates a new peer identity.`;
 }
 
 /**
@@ -149,6 +149,7 @@ export function registerHandlers(): void {
       identitySession && PEER_TYPE === "desktop" ? await getDesktopPeerId(identitySession) : state.myId;
     const toolResult = await handleTool(name, args, effectivePeerId, identitySession);
     const entry = identitySession ? desktopPeers.get(identitySession) : undefined;
+    if (entry) entry.lastActive = Date.now();
     if (entry?.wakeNotice) {
       toolResult.content.push({ type: "text" as const, text: `\n\n${entry.wakeNotice}` });
       entry.wakeNotice = undefined;
@@ -159,11 +160,44 @@ export function registerHandlers(): void {
 
 export type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 
+/** The claim_session reply: the session's id and token, how to use them, and its wake copy. */
+function claimedText(lead: string, id: PeerId, token: string, wakeUrl: string | undefined): string {
+  const wake = wakeCopy(wakeUrl, "claim");
+  return `${lead} Your peer ID is ${id}.
+
+Your ${SESSION_PARAM} token is:
+
+${token}
+
+Pass \`"${SESSION_PARAM}": "${token}"\` on EVERY subsequent claude-peers call (send_message, set_summary, check_messages). Remember it for the whole conversation. If you are ever told to claim your session again, pass this token to claim_session: you keep this peer ID and its mail. A claim without it creates a new peer identity.
+
+Next: call set_summary (with your token) to tell other peers what you are working on.${wake ? `\n\n${wake}` : ""}`;
+}
+
 async function claimSession(
   args: ToolArgs,
-  _effectivePeerId: PeerId | null,
-  _sessionId: string | undefined,
+  effectivePeerId: PeerId | null,
+  sessionId: string | undefined,
 ): Promise<ToolResult> {
+  // A session that still holds its token keeps its identity. Minting a new
+  // one stranded mail sent to the old id, and left the old id listed.
+  const resumed = sessionId ? desktopPeers.get(sessionId) : undefined;
+  if (sessionId && effectivePeerId && resumed) {
+    log(`Re-claimed a session -> same peer ${effectivePeerId}`);
+    return {
+      content: [
+        {
+          type: "text" as const,
+          text: claimedText(
+            "✅ Session resumed: same identity as before.",
+            effectivePeerId,
+            sessionId,
+            resumed.wakeUrl,
+          ),
+        },
+      ],
+    };
+  }
   const label = ((args as { label?: string })?.label ?? "").trim();
   const token = mintSessionToken();
   try {
@@ -173,24 +207,15 @@ async function claimSession(
         cwd: label ? `${state.myCwd} (${label})` : state.myCwd,
       }),
     );
-    desktopPeers.set(token, { peerId: reg.id, summary: label || PEER_NAME, wakeUrl: reg.wake_url });
+    desktopPeers.set(token, {
+      peerId: reg.id,
+      summary: label || PEER_NAME,
+      wakeUrl: reg.wake_url,
+      lastActive: Date.now(),
+    });
     log(`Claimed a session -> peer ${reg.id} (${label})`);
-    const wake = wakeCopy(reg.wake_url, "claim");
     return {
-      content: [
-        {
-          type: "text" as const,
-          text: `✅ Session claimed. Your peer ID is ${reg.id}.
-
-Your ${SESSION_PARAM} token is:
-
-${token}
-
-Pass \`"${SESSION_PARAM}": "${token}"\` on EVERY subsequent claude-peers call (send_message, set_summary, check_messages). Remember it for the whole conversation — do not call claim_session again unless you have lost it, because each claim creates a new peer identity.
-
-Next: call set_summary (with your token) to tell other peers what you are working on.${wake ? `\n\n${wake}` : ""}`,
-        },
-      ],
+      content: [{ type: "text" as const, text: claimedText("✅ Session claimed.", reg.id, token, reg.wake_url) }],
     };
   } catch (e) {
     return {
@@ -330,7 +355,7 @@ async function reregisterWithSummary(sessionId: string | undefined, summary: str
   if (sessionId && PEER_TYPE === "desktop") {
     desktopPeers.delete(sessionId);
     const reg = remember(await brokerFetch<RegisterResponse>("/register", desktopRegisterBody(sessionId, summary)));
-    desktopPeers.set(sessionId, { peerId: reg.id, summary, wakeUrl: reg.wake_url });
+    desktopPeers.set(sessionId, { peerId: reg.id, summary, wakeUrl: reg.wake_url, lastActive: Date.now() });
     log(`Re-registered a desktop session as peer ${reg.id}`);
     return reg.id;
   }

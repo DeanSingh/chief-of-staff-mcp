@@ -191,6 +191,11 @@ describe("ambiguous session keys are refused, not aliased", () => {
     expect(tool.inputSchema.required ?? []).not.toContain(SESSION_PARAM);
     expect(tool.inputSchema.required ?? []).toContain("label");
   });
+
+  test("claim_session accepts an existing token, so a re-claim can keep its identity", () => {
+    const tool = desktopTools.find((t) => t.name === "claim_session")!;
+    expect(Object.keys(tool.inputSchema.properties ?? {})).toContain(SESSION_PARAM);
+  });
 });
 
 describe("cli schema never demands a session parameter", () => {

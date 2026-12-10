@@ -6,6 +6,17 @@ Notable changes. There are no tagged releases yet; `main` is the release.
 
 ### Changed
 
+- A Desktop session with no claude-peers call for a day
+  (`CLAUDE_PEERS_DESKTOP_IDLE_MS`) is no longer heartbeated, so the broker
+  reaps it and it leaves `list_peers`. The shared Desktop server kept every
+  identity it had ever served alive, so abandoned ids stayed listed and
+  collected mail. Its next call brings it back under the same id.
+- `claim_session` given the session's own `peer_session` token returns the
+  same identity instead of minting a new one, so an agent told to claim again
+  keeps its id and its mail.
+- A running server that finds the broker gone starts a new one and retries,
+  so a crashed or killed broker comes back by itself. `kill-broker` says so.
+
 - A send to a Desktop peer wakes it only when its inbox was empty, or its
   last wake failed or is over 10 minutes old (`CLAUDE_PEERS_WAKE_REPEAT_MS`).
   Waking on every send spent ntfy.sh's anonymous daily quota, after which

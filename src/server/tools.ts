@@ -88,6 +88,11 @@ export function buildTools(peerType: "cli" | "desktop", coordinator = false): Mc
                   description:
                     'Short name for this session, e.g. "PM agent" or "Design Agent". Shown to other peers so they can tell your session apart.',
                 },
+                [SESSION_PARAM]: {
+                  type: "string" as const,
+                  description:
+                    "Your existing peer_session token, if you already claimed one in this conversation. Pass it to keep your peer ID and its mail. Omit it only on your first claim.",
+                },
               },
               required: ["label"],
             },

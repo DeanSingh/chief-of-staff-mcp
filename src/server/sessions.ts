@@ -160,6 +160,6 @@ export async function getDesktopPeerId(sessionId: string): Promise<PeerId> {
   if (!reg.restored_summary && PEER_NAME) {
     await brokerFetch("/set-summary", { id: reg.id, summary: PEER_NAME }, reg.id).catch(() => {});
   }
-  desktopPeers.set(sessionId, { peerId: reg.id, summary, wakeUrl: reg.wake_url });
+  desktopPeers.set(sessionId, { peerId: reg.id, summary, wakeUrl: reg.wake_url, lastActive: Date.now() });
   return reg.id;
 }

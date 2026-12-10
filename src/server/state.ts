@@ -16,8 +16,13 @@ export const state = {
 // For desktop (Cowork), multiple sessions share this server process.
 // Each session registers as a separate peer, keyed by its peer_session value.
 // wakeNotice: a wake mode switch the session hasn't been told about yet,
-// appended to its next tool result.
-export const desktopPeers = new Map<
-  string,
-  { peerId: PeerId; summary: string; wakeUrl?: string; wakeNotice?: string }
->();
+// appended to its next tool result. lastActive: when the session last made a
+// claude-peers call (Date.now()); the heartbeat drops it after DESKTOP_IDLE_MS.
+export type DesktopPeer = {
+  peerId: PeerId;
+  summary: string;
+  wakeUrl?: string;
+  wakeNotice?: string;
+  lastActive: number;
+};
+export const desktopPeers = new Map<string, DesktopPeer>();
