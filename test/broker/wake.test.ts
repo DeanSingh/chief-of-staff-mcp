@@ -3,6 +3,7 @@
  */
 
 import { test, expect, describe, afterAll } from "bun:test";
+import { chmodSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { ROOT, LIVE_PIDS, freePort, headersFor, postTo, removeDb, startBroker, useBroker } from "./harness.ts";
 
 const { PORT, HTTP, DB, BROKER_ENV, relay, post, restartBroker } = useBroker();
@@ -196,6 +197,110 @@ describe("wake relay", () => {
     expect(hitsFor(d.wake_topic!).length).toBe(2);
     expect((await status()).relay_failure).toBeNull();
   });
+
+  describe("relay access token", () => {
+    const TOKEN_FILE = `${DB}.relay-token`;
+    type Failure = { error: string; failures: number } | null;
+    const status = () => post<{ relay_token: boolean; relay_failure: Failure }>("/wake-status", {});
+    /** Sends one message to a fresh desktop peer and returns its topic once the publish settled. */
+    async function sendTo(token: string): Promise<string> {
+      const d = await regDesktop(token);
+      const s = await regCli();
+      await post("/send-message", { from_id: s.id, to_id: d.id, text: "x" });
+      await Bun.sleep(300);
+      return d.wake_topic!;
+    }
+    const authFor = (topic: string) => relay.auth[relay.hits.findIndex((h) => h.path === `/${topic}`)];
+    afterAll(async () => {
+      rmSync(TOKEN_FILE, { force: true });
+      await sendTo("cs_token_reset"); // ends any failure run for the tests after these
+    });
+
+    test("without a token file, publishes are anonymous", async () => {
+      expect(authFor(await sendTo("cs_token_none"))).toBeNull();
+      expect((await status()).relay_token).toBe(false);
+    });
+
+    test("a saved token is sent without a restart, and its file is made owner-only", async () => {
+      writeFileSync(TOKEN_FILE, "tk_first\n");
+      chmodSync(TOKEN_FILE, 0o644);
+      expect(authFor(await sendTo("cs_token_saved"))).toBe("Bearer tk_first");
+      expect(statSync(TOKEN_FILE).mode & 0o777).toBe(0o600);
+      writeFileSync(TOKEN_FILE, "tk_second");
+      expect(authFor(await sendTo("cs_token_replaced"))).toBe("Bearer tk_second");
+      const st = await status();
+      expect(st.relay_token).toBe(true);
+      expect(JSON.stringify(st)).not.toContain("tk_");
+    });
+
+    for (const [i, text] of ["", "two words", "tk_a\ntk_b"].entries()) {
+      test(`a token file holding ${JSON.stringify(text)} is a reported failure, not an anonymous publish`, async () => {
+        writeFileSync(TOKEN_FILE, text);
+        const topic = await sendTo(`cs_token_bad${i}`);
+        expect(hitsFor(topic)).toEqual([]);
+        expect((await status()).relay_failure!.error).toBe("the relay token file is empty or unreadable");
+      });
+    }
+
+    test("a refused token says so", async () => {
+      writeFileSync(TOKEN_FILE, "tk_revoked");
+      relay.status = 401;
+      try {
+        await sendTo("cs_token_refused");
+        const { error } = (await status()).relay_failure!;
+        expect(error).toBe("HTTP 401 (the relay refused the token)");
+      } finally {
+        relay.status = 200;
+      }
+    });
+
+    test("a redirect is not followed, so the token never reaches another address", async () => {
+      writeFileSync(TOKEN_FILE, "tk_secret");
+      relay.status = 307;
+      relay.location = `http://127.0.0.1:${relay.port}/elsewhere`;
+      try {
+        await sendTo("cs_token_redirect");
+        expect(hitsFor("elsewhere")).toEqual([]);
+        expect((await status()).relay_failure!.error).toBe("HTTP 307");
+      } finally {
+        relay.status = 200;
+        relay.location = "";
+      }
+    });
+  });
+
+  test("senders, heartbeats and the digest report failing wakes from the second failure until one works", async () => {
+    type Told = { wake_failure?: { error: string; since: string } | null };
+    const d = await regDesktop("cs_wake_told");
+    const s = await regCli();
+    const send = async (to_id: string) => {
+      const r = await post<Told>("/send-message", { from_id: s.id, to_id, text: "x" });
+      await Bun.sleep(WINDOW_MS + 200);
+      return r.wake_failure;
+    };
+    const beat = async (id: string) => (await post<Told>("/heartbeat", { id })).wake_failure;
+    const digest = async () => (await post<Told>("/get-digest", {})).wake_failure;
+    relay.status = 429;
+    try {
+      expect(await send(d.id)).toBeUndefined();
+      // One failure can be a dropped connection: nobody is told yet.
+      expect(await beat(d.id)).toBeUndefined();
+      expect(await digest()).toBeNull();
+      await send(d.id);
+      const failure = { error: expect.stringContaining("HTTP 429"), since: expect.any(String) };
+      expect(await send(d.id)).toEqual(failure);
+      expect(await beat(d.id)).toEqual(failure);
+      expect(await digest()).toEqual(failure);
+      // A CLI peer never uses the relay, so neither it nor its senders are told.
+      expect(await send(s.id)).toBeUndefined();
+      expect(await beat(s.id)).toBeUndefined();
+    } finally {
+      relay.status = 200;
+    }
+    await send(d.id);
+    expect(await beat(d.id)).toBeUndefined();
+    expect(await digest()).toBeNull();
+  }, 20_000);
 
   test("send succeeds when the relay hangs", async () => {
     const d = await regDesktop("cs_wake_g");
@@ -500,6 +605,11 @@ describe("cli desktop-wake", () => {
     } finally {
       relay.status = 200;
     }
+    await post("/send-message", { from_id: sender.id, to_id: id, text: "y" });
+    await Bun.sleep(1300); // past the coalescing window
+    const ok = await run("status");
+    expect(ok.out).toContain("Last publish the relay accepted: ");
+    expect(ok.out).not.toContain("Relay failing");
   });
 
   test("an unknown mode, or default without an agent, prints usage and exits 1", async () => {

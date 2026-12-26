@@ -78,8 +78,10 @@ export async function digest(): Promise<void> {
       return;
     }
     const { from, to, truncated } = d.cursor;
+    const w = d.wake_failure;
     console.log(
       [
+        ...(w ? [`Desktop agents aren't being woken since ${w.since}: ${w.error}`, ""] : []),
         ...requests("Waiting on you", d.pending),
         "",
         ...requests("Escalated", d.escalated),

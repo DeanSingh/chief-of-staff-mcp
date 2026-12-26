@@ -3,7 +3,7 @@
  * pushes, piggybacking on tool results, and acks.
  */
 
-import type { Message, Peer, PeerId, PollMessagesResponse } from "../shared/types.ts";
+import type { Message, Peer, PeerId, PollMessagesResponse, WakeFailure } from "../shared/types.ts";
 import { brokerFetch } from "./client.ts";
 import { log } from "./log.ts";
 import { mcp } from "./mcp.ts";
@@ -236,12 +236,19 @@ export async function pollAndPushMessages() {
  * target is never mistaken for delivery. "Sent" only ever means "queued on
  * the broker".
  */
-export function deliveryStatus(r: { woke?: number; target_type?: string | null; target_last_seen?: string }): string {
+export function deliveryStatus(r: {
+  woke?: number;
+  target_type?: string | null;
+  target_last_seen?: string;
+  wake_failure?: WakeFailure;
+}): string {
   const ageSec = r.target_last_seen
     ? Math.max(0, Math.round((Date.now() - Date.parse(r.target_last_seen)) / 1000))
     : null;
   const age = ageSec === null ? "" : ` (last seen ${ageSec < 60 ? `${ageSec}s` : `${Math.round(ageSec / 60)}m`} ago)`;
   if (r.woke && r.woke > 0) return "delivered — the peer has a live wake watch and was woken instantly";
   if (r.target_type === "cli") return `queued — CLI peer, pushed via channel if their session is running${age}`;
+  if (r.wake_failure)
+    return `queued — desktop/cloud peer, but wakes are failing (${r.wake_failure.error}, since ${r.wake_failure.since}), so it probably won't be woken; it will see this on its next claude-peers call${age}`;
   return `queued — desktop/cloud peer, they will see it on their next claude-peers tool call or check_messages${age}`;
 }

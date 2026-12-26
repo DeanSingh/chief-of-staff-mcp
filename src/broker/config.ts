@@ -21,6 +21,11 @@ if (WAKE_RELAY !== "off" && !WAKE_ON) {
     "[claude-peers broker] CLAUDE_PEERS_WAKE_RELAY must be https:// (or http:// on 127.0.0.1/localhost) and use only [A-Za-z0-9.:/_-]; wake relay disabled",
   );
 }
+// An access token for the relay, so publishes count against the account's plan
+// rather than the anonymous daily quota. A file beside the DB, not a variable:
+// a broker the server launches doesn't inherit the environment of the one it
+// replaces.
+export const RELAY_TOKEN_PATH = `${DB_PATH}.relay-token`;
 export const WAKE_COALESCE_MS = Number(process.env.CLAUDE_PEERS_WAKE_COALESCE_MS) || 10_000;
 // How long mail to an inbox that is already unread rides on its last wake
 // before a send wakes it again (see wakeForMail).

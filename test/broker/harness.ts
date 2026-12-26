@@ -91,7 +91,7 @@ export async function startBroker(
 
 /** Deletes a test broker's DB and the files beside it; missing ones are fine. */
 export async function removeDb(db: string): Promise<void> {
-  for (const suffix of ["", "-wal", "-shm", ".secret"]) {
+  for (const suffix of ["", "-wal", "-shm", ".secret", ".relay-token"]) {
     try {
       await Bun.file(db + suffix).delete();
     } catch {}
@@ -106,15 +106,26 @@ export function useBroker() {
 
   // Stand-in for the wake relay (ntfy). Records every publish; can be told to
   // hang so a test can prove /send-message never waits on it, or to answer
-  // with an error status.
-  const relay = { hits: [] as Array<{ path: string; body: string }>, hang: false, status: 200, port: 0 };
+  // with an error status. `auth` holds each publish's Authorization header, in step with `hits`.
+  const relay = {
+    hits: [] as Array<{ path: string; body: string }>,
+    auth: [] as Array<string | null>,
+    location: "",
+    hang: false,
+    status: 200,
+    port: 0,
+  };
   const relayServer = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     async fetch(req) {
+      relay.auth.push(req.headers.get("authorization"));
       relay.hits.push({ path: new URL(req.url).pathname, body: await req.text() });
       if (relay.hang) return new Promise<Response>(() => {});
-      return new Response("ok", { status: relay.status });
+      return new Response("ok", {
+        status: relay.status,
+        headers: relay.location ? { location: relay.location } : {},
+      });
     },
   });
   relay.port = relayServer.port as number;

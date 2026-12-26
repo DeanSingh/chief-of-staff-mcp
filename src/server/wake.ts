@@ -3,7 +3,8 @@
  * arm it.
  */
 
-import type { PeerId } from "../shared/types.ts";
+import type { PeerId, WakeFailure } from "../shared/types.ts";
+import type { DesktopPeer } from "./state.ts";
 import { SESSION_PARAM } from "./tools.ts";
 
 /**
@@ -88,4 +89,33 @@ export function wakeCopy(url: string | undefined, mode: "claim" | "list"): strin
 export function peerListHeader(peerId: PeerId, wakeUrl: string | undefined): string {
   const copy = wakeCopy(wakeUrl, "list");
   return `Your peer ID: ${peerId}\n\n${copy ? `${copy}\n\n` : ""}`;
+}
+
+type Beat = { wake_url?: string; wake_failure?: WakeFailure };
+
+/** Records what a heartbeat said about waking this session, for its next tool result. */
+export function noteWake(entry: DesktopPeer, beat: Beat): void {
+  entry.wakeFailure = beat.wake_failure;
+  // The wake mode was switched (globally or for this session).
+  if (beat.wake_url === entry.wakeUrl) return;
+  entry.wakeUrl = beat.wake_url;
+  entry.wakeNotice = wakeSwitchNotice(beat.wake_url);
+}
+
+/** What the session hasn't been told about its waking yet, each thing once. Nothing while all is well. */
+export function takeWakeNotices(entry: DesktopPeer | undefined): string[] {
+  if (!entry) return [];
+  const notices: string[] = [];
+  if (entry.wakeNotice) notices.push(entry.wakeNotice);
+  entry.wakeNotice = undefined;
+  const failing = entry.wakeFailure;
+  if (failing && !entry.toldWakeFailing) {
+    notices.push(
+      `claude-peers wakes are failing for every Desktop session since ${failing.since}: ${failing.error}. Your Monitor and topic are fine. Messages to you are kept, but won't wake you until this clears; you will be told here when it does.`,
+    );
+  } else if (!failing && entry.toldWakeFailing && entry.wakeUrl) {
+    notices.push("claude-peers wakes are working again.");
+  }
+  entry.toldWakeFailing = failing !== undefined;
+  return notices;
 }

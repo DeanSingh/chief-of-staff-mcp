@@ -3,7 +3,7 @@
  * the unread count and unregister.
  */
 
-import type { HeartbeatRequest, ListPeersRequest, Peer, SetSummaryRequest } from "../shared/types.ts";
+import type { HeartbeatRequest, ListPeersRequest, Peer, SetSummaryRequest, WakeFailure } from "../shared/types.ts";
 import {
   countUndelivered,
   db,
@@ -17,7 +17,7 @@ import {
 } from "./db.ts";
 import { cacheSummary } from "./identity.ts";
 import { isPidAlive, isSameProcess } from "./liveness.ts";
-import { activeWakeUrl } from "./wake.ts";
+import { activeWakeUrl, wakeFailure } from "./wake.ts";
 
 /** Unread mail for the CLI peer a Claude Code process owns: the UserPromptSubmit nudge. */
 export function handleUnread(body: { pid: number }): { count: number } {
@@ -34,7 +34,9 @@ export function handleUnread(body: { pid: number }): { count: number } {
   return { count: n };
 }
 
-export function handleHeartbeat(body: HeartbeatRequest): { ok: boolean; error?: string; wake_url?: string } {
+type Beat = { ok: boolean; error?: string; wake_url?: string; wake_failure?: WakeFailure };
+
+export function handleHeartbeat(body: HeartbeatRequest): Beat {
   const now = new Date().toISOString();
   // A reaped peer has no row to touch. Say so, so its server can re-register
   // it instead of heartbeating a row that is gone while nobody can reach it.
@@ -50,7 +52,8 @@ export function handleHeartbeat(body: HeartbeatRequest): { ok: boolean; error?: 
   const t = db.query("SELECT token FROM desktop_tokens WHERE peer_id = ? ORDER BY updated_at DESC").get(body.id) as {
     token: string;
   } | null;
-  return { ok: true, wake_url: t ? activeWakeUrl(t.token) : undefined };
+  const wake_url = t ? activeWakeUrl(t.token) : undefined;
+  return { ok: true, wake_url, wake_failure: wake_url ? (wakeFailure() ?? undefined) : undefined };
 }
 
 export function handleSetSummary(body: SetSummaryRequest): { ok: boolean; error?: string } {

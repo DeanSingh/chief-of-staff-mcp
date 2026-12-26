@@ -164,6 +164,16 @@ Limits: the feed is on the broker host's loopback, so **cloud Cowork sandboxes (
 
 Cloud Cowork sandboxes can't reach the loopback feed above. While a desktop identity's wake mode is **active**, it gets a private topic on an ntfy relay (`CLAUDE_PEERS_WAKE_RELAY`, default `https://ntfy.sh`; `https://…`, or `http://` on 127.0.0.1/localhost), and a send to it POSTs the literal body `wake` there, never message content. `claim_session` and `list_peers` print a `Monitor` call that streams the topic and prints only the word `wake` (each event once, at most once per 8 s), so text published by anyone holding the topic never reaches the agent. The agent then calls `check_messages`. Mail to an empty inbox publishes; mail while earlier mail is still unread rides on that wake for 10 minutes (`CLAUDE_PEERS_WAKE_REPEAT_MS`), after which the next send wakes again, in case the first wake was never acted on. A refused publish is retried on the next send. Waking on every send exhausted ntfy.sh's anonymous daily quota in an afternoon. `bun cli.ts desktop-wake` says when the relay is refusing publishes; a broker the server launches logs to `~/.claude-peers-broker.log` (`CLAUDE_PEERS_BROKER_LOG`). `CLAUDE_PEERS_WAKE_RELAY=off` disables the relay entirely.
 
+**Signing in to the relay.** ntfy.sh allows an anonymous address 250 messages a day, which several busy agents can use up. To publish on an account's plan instead, create an access token on your ntfy account page, copy it, and save it beside the DB (`pbpaste` is macOS; use your clipboard tool):
+
+```bash
+(umask 077; pbpaste > ~/.claude-peers.db.relay-token)
+```
+
+The broker reads the file on every publish, so saving, replacing or deleting it needs no restart. The token goes only to the configured relay, never to agents, logs or `desktop-wake`; like the install secret, the file is readable by your own processes. If you change `CLAUDE_PEERS_WAKE_RELAY`, replace or delete the token, or the new relay receives it.
+
+**When wakes fail.** After two refused publishes in a row, `send_message` tells the sender that a Desktop target probably won't be woken, each active Desktop session is told once on its next claude-peers call (and once when wakes work again), and the digest carries `wake_failure`. Nothing is added while wakes work.
+
 #### Wake mode: active or passive
 
 The `Monitor` expires every 30 minutes, and re-arming it costs the agent a turn even when nothing arrived. So waking is a switch:

@@ -3,7 +3,7 @@
  */
 
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import type { Peer, PeerId, PollMessagesResponse, RegisterResponse } from "../shared/types.ts";
+import type { Peer, PeerId, PollMessagesResponse, RegisterResponse, WakeFailure } from "../shared/types.ts";
 import { brokerFetch, isNotFound, remember } from "./client.ts";
 import { PEER_NAME, PEER_TYPE } from "./config.ts";
 import { COORDINATOR_HANDLERS } from "./coordination.ts";
@@ -24,7 +24,7 @@ import {
 import { desktopPeers, state } from "./state.ts";
 import { offerCos, servesCos } from "./role.ts";
 import { COORDINATOR_TOOLS, SESSION_PARAM, buildTools } from "./tools.ts";
-import { WAKE_PASSIVE_NOTICE, peerListHeader, wakeCopy, wakeInstructions } from "./wake.ts";
+import { WAKE_PASSIVE_NOTICE, peerListHeader, takeWakeNotices, wakeCopy, wakeInstructions } from "./wake.ts";
 
 function missingSessionIdError(toolName: string): string {
   let exampleArgs = "";
@@ -161,10 +161,7 @@ export function registerHandlers(): void {
     const toolResult = await handleTool(name, args, effectivePeerId, identitySession);
     const entry = identitySession ? desktopPeers.get(identitySession) : undefined;
     if (entry) entry.lastActive = Date.now();
-    if (entry?.wakeNotice) {
-      toolResult.content.push({ type: "text" as const, text: `\n\n${entry.wakeNotice}` });
-      entry.wakeNotice = undefined;
-    }
+    toolResult.content.push(...takeWakeNotices(entry).map((n) => ({ type: "text" as const, text: `\n\n${n}` })));
     return appendPendingMessages(toolResult, name, effectivePeerId);
   });
 }
@@ -330,6 +327,7 @@ async function sendMessage(
       woke?: number;
       target_last_seen?: string;
       target_type?: string;
+      wake_failure?: WakeFailure;
     }>(
       "/send-message",
       {

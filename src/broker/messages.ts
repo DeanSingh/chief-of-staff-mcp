@@ -9,10 +9,11 @@ import type {
   PollMessagesRequest,
   PollMessagesResponse,
   SendMessageRequest,
+  WakeFailure,
 } from "../shared/types.ts";
 import { WAKE_ON } from "./config.ts";
 import { countUndelivered, db, insertMessage, markDelivered, selectUndelivered, selectUndeliveredSince } from "./db.ts";
-import { effectiveWakeMode, wakeForMail } from "./wake.ts";
+import { effectiveWakeMode, wakeFailure, wakeForMail } from "./wake.ts";
 
 // --- WebSocket watchers ---
 // A peer (or a harness Monitor on its behalf) opens ws://host/watch/<peer-id>
@@ -45,8 +46,15 @@ export function storeMessage(from_id: string, to_id: string, text: string): void
   insertMessage.run(from_id, to_id, text, new Date().toISOString());
 }
 
-/** Wake `to_id`'s watchers and, for an active-wake Desktop peer, publish to the relay. */
-export function announce(to_id: string): { woke: number; target_type: PeerType | null } {
+/** What a send tells its sender about reaching the target; `wake_failure` only for a peer the relay should wake. */
+type Announced = { woke: number; target_type: PeerType | null; wake_failure?: WakeFailure };
+
+/**
+ * Wake `to_id`'s watchers and, for an active-wake Desktop peer, publish to the
+ * relay. The publish isn't awaited, so `wake_failure` is how the relay stood
+ * when this message was sent.
+ */
+export function announce(to_id: string): Announced {
   const woke = notifyWatchers(to_id, { type: "wake" });
   const target_type = peerTypeOf(to_id);
   if (WAKE_ON && target_type === "desktop") {
@@ -56,7 +64,9 @@ export function announce(to_id: string): { woke: number; target_type: PeerType |
     if (t && effectiveWakeMode(t.wake_mode) === "active") {
       // Called right after the new message is stored, so more than one unread means older mail was waiting.
       const { n } = countUndelivered.get(to_id) as { n: number };
+      const wake_failure = wakeFailure() ?? undefined;
       wakeForMail(t.wake_topic, n > 1);
+      return { woke, target_type, wake_failure };
     }
   }
   return { woke, target_type };
@@ -82,6 +92,7 @@ export function handleSendMessage(body: SendMessageRequest): {
   woke?: number;
   target_last_seen?: string;
   target_type?: string;
+  wake_failure?: WakeFailure;
 } {
   // Verify target exists
   const target = db.query("SELECT id, last_seen, peer_type FROM peers WHERE id = ?").get(body.to_id) as {
@@ -93,8 +104,8 @@ export function handleSendMessage(body: SendMessageRequest): {
     return { ok: false, error: `Peer ${body.to_id} not found (stale or expired ID — call list_peers and re-send)` };
   }
 
-  const { woke } = deliver(body.from_id, body.to_id, body.text);
-  return { ok: true, woke, target_last_seen: target.last_seen, target_type: target.peer_type };
+  const { woke, wake_failure } = deliver(body.from_id, body.to_id, body.text);
+  return { ok: true, woke, target_last_seen: target.last_seen, target_type: target.peer_type, wake_failure };
 }
 
 export function handlePollMessages(body: PollMessagesRequest): PollMessagesResponse {
