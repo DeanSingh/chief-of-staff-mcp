@@ -16,6 +16,7 @@ import {
 } from "../shared/types.ts";
 import { PUBLIC_CWD, db } from "./db.ts";
 import { type Fail, fail as failWith } from "./events.ts";
+import { wakeFailure } from "./wake.ts";
 
 const fail = (error: string): Fail => failWith(400, error);
 
@@ -99,6 +100,7 @@ export function handleGetDigest(b: DigestBody): Digest | Fail {
     pending: listRequests<DigestRequest>("pending", ""),
     escalated: listRequests<DigestEscalated>("escalated", ", r.escalated_at, r.escalated_by, r.escalation_note"),
     events,
+    wake_failure: wakeFailure(),
     cursor: { from, to, truncated },
   };
 }

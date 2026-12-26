@@ -118,4 +118,6 @@ Two residuals, both because agents run as the same user:
 - **Cloud Cowork sessions** can't reach loopback. When a session's wake mode
   is active, the broker POSTs the word `wake` to a secret ntfy topic for that
   session, and the session's Monitor streams it. Passive mode, the default,
-  publishes nothing and costs nothing while idle.
+  publishes nothing and costs nothing while idle. The broker signs in to the
+  relay if `<db>.relay-token` holds an access token, and after two failed
+  publishes in a row it tells senders, active sessions and the digest.

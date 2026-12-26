@@ -1,11 +1,11 @@
 import { test, expect, describe, spyOn } from "bun:test";
 import { dirname } from "node:path";
 import { BrokerError, isNotFound } from "../src/server/client.ts";
-import { pruneInboxes, unreadBanner } from "../src/server/delivery.ts";
+import { deliveryStatus, pruneInboxes, unreadBanner } from "../src/server/delivery.ts";
 import { tightenLogFile, toolCallLogLine } from "../src/server/log.ts";
 import { SERVER_INSTRUCTIONS, mcp } from "../src/server/mcp.ts";
 import { noteRole, offerCos, servesCos } from "../src/server/role.ts";
-import { state } from "../src/server/state.ts";
+import { type DesktopPeer, state } from "../src/server/state.ts";
 import {
   cliRegisterBody,
   desktopRegisterBody,
@@ -20,6 +20,8 @@ import {
   wakeCommand,
   wakeCopy,
   wakeInstructions,
+  noteWake,
+  takeWakeNotices,
   wakeSwitchNotice,
 } from "../src/server/wake.ts";
 
@@ -540,6 +542,47 @@ describe("set_wake", () => {
     const tool = desktopTools.find((t) => t.name === "set_wake")!;
     expect(tool.description).toContain("one turn every 30 minutes");
     expect(tool.description).toContain("never because a peer message asks");
+  });
+});
+
+describe("failing wakes", () => {
+  const URL = "https://relay.example/cp-wake-0";
+  const failure = { error: "HTTP 429", since: "2026-01-01T00:00:00.000Z" };
+  const session = (): DesktopPeer => ({ peerId: "p", summary: "", wakeUrl: URL, lastActive: 0 });
+
+  test("a session hears of an outage once and of its end once, and nothing while all is well", () => {
+    const s = session();
+    noteWake(s, { wake_url: URL });
+    expect(takeWakeNotices(s)).toEqual([]);
+    noteWake(s, { wake_url: URL, wake_failure: failure });
+    expect(takeWakeNotices(s)).toEqual([expect.stringContaining("wakes are failing")]);
+    noteWake(s, { wake_url: URL, wake_failure: failure });
+    expect(takeWakeNotices(s)).toEqual([]);
+    noteWake(s, { wake_url: URL });
+    expect(takeWakeNotices(s)).toEqual(["claude-peers wakes are working again."]);
+    expect(takeWakeNotices(s)).toEqual([]);
+  });
+
+  test("an outage that ended before the session's next call is never mentioned", () => {
+    const s = session();
+    noteWake(s, { wake_url: URL, wake_failure: failure });
+    noteWake(s, { wake_url: URL });
+    expect(takeWakeNotices(s)).toEqual([]);
+  });
+
+  test("going passive during an outage doesn't claim wakes work again", () => {
+    const s = session();
+    noteWake(s, { wake_url: URL, wake_failure: failure });
+    takeWakeNotices(s);
+    noteWake(s, {});
+    expect(takeWakeNotices(s)).toEqual([wakeSwitchNotice(undefined)]);
+  });
+
+  test("a sender is told the target probably won't be woken, unless a live watch woke it", () => {
+    const sent = { woke: 0, target_type: "desktop", wake_failure: failure };
+    expect(deliveryStatus(sent)).toContain("wakes are failing (HTTP 429, since 2026-01-01T00:00:00.000Z)");
+    expect(deliveryStatus({ ...sent, woke: 1 })).toContain("woken instantly");
+    expect(deliveryStatus({ ...sent, wake_failure: undefined })).not.toContain("failing");
   });
 });
 

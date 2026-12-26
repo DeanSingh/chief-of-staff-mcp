@@ -11,6 +11,8 @@ import { brokerFetch } from "./client.ts";
 type Status = {
   global: string;
   relay: string | null;
+  relay_token?: boolean;
+  relay_last_ok?: string | null;
   relay_failure?: { error: string; since: string; failures: number } | null;
   peers: { id: string; summary: string; mode: string; own_setting: boolean }[];
 };
@@ -19,7 +21,9 @@ const USAGE =
   "Usage: bun cli.ts desktop-wake [status | active | passive] [agent id or name] [--all]\n       bun cli.ts desktop-wake default <agent>   (the agent follows the global mode again)\n--all also clears every agent's own setting.";
 
 function show(st: Status): void {
-  console.log(`Global: ${st.global}${st.relay ? ` (relay ${st.relay})` : " (relay disabled)"}`);
+  const signedIn = st.relay_token ? ", signed in with a token" : "";
+  console.log(`Global: ${st.global}${st.relay ? ` (relay ${st.relay}${signedIn})` : " (relay disabled)"}`);
+  if (st.relay_last_ok) console.log(`Last publish the relay accepted: ${st.relay_last_ok}`);
   const f = st.relay_failure;
   if (f) {
     console.log(

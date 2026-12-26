@@ -2,7 +2,9 @@
  * Wake mode and the outbound wake relay for Desktop/Cowork sessions.
  */
 
-import { WAKE_COALESCE_MS, WAKE_ON, WAKE_RELAY, WAKE_RELAY_ENV, WAKE_REPEAT_MS } from "./config.ts";
+import { chmodSync, readFileSync } from "node:fs";
+import type { WakeFailure } from "../shared/types.ts";
+import { RELAY_TOKEN_PATH, WAKE_COALESCE_MS, WAKE_ON, WAKE_RELAY, WAKE_RELAY_ENV, WAKE_REPEAT_MS } from "./config.ts";
 import { db } from "./db.ts";
 
 // --- Wake mode ---
@@ -96,6 +98,8 @@ export function handleWakeMode(body: WakeModeRequest): {
 export function handleWakeStatus(): {
   global: WakeMode;
   relay: string | null;
+  relay_token: boolean;
+  relay_last_ok: string | null;
   relay_failure: RelayFailure | null;
   peers: { id: string; summary: string; mode: WakeMode; own_setting: boolean }[];
 } {
@@ -108,6 +112,8 @@ export function handleWakeStatus(): {
   return {
     global: globalWakeMode(),
     relay: WAKE_ON ? WAKE_RELAY : null,
+    relay_token: WAKE_ON && !!relayToken(),
+    relay_last_ok: relayLastOk,
     relay_failure: relayFailure,
     peers: rows.map((r) => ({
       id: r.id,
@@ -181,11 +187,37 @@ function publishWake(topic: string): void {
   postWake(topic);
 }
 
-// The relay's current run of failures, shown by `bun cli.ts desktop-wake`: a
-// relay that refuses every publish (a spent quota answers 429) otherwise
-// fails silently, because mail still arrives on the agent's next pull.
-type RelayFailure = { error: string; since: string; failures: number };
+// The relay's current run of failures. A relay that refuses every publish (a
+// spent quota answers 429) otherwise fails silently, because mail still
+// arrives on the agent's next pull. `bun cli.ts desktop-wake` shows every run;
+// agents and the digest are told through wakeFailure().
+type RelayFailure = WakeFailure & { failures: number };
 let relayFailure: RelayFailure | null = null;
+let relayLastOk: string | null = null;
+
+/** One dropped connection is noise; a second failure in a row is worth telling agents about. */
+const FAILURES_TO_REPORT = 2;
+
+/** Why wakes aren't going out, or null while they are (or nobody has tried). */
+export function wakeFailure(): WakeFailure | null {
+  if (!relayFailure || relayFailure.failures < FAILURES_TO_REPORT) return null;
+  return { error: relayFailure.error, since: relayFailure.since };
+}
+
+/**
+ * The relay access token, null without a token file, or "" for a file that
+ * holds no usable token. Read on every publish, so saving, replacing or
+ * deleting the file takes effect without a broker restart.
+ */
+function relayToken(): string | null {
+  try {
+    const token = readFileSync(RELAY_TOKEN_PATH, "utf8").trim();
+    chmodSync(RELAY_TOKEN_PATH, 0o600);
+    return /^[\x21-\x7e]+$/.test(token) ? token : "";
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT" ? null : "";
+  }
+}
 
 function relayFailed(topic: string, body: "wake" | "off", error: string): void {
   if (body === "wake") lastWoken.delete(topic);
@@ -199,22 +231,40 @@ function relayFailed(topic: string, body: "wake" | "off", error: string): void {
 }
 
 function relayOk(): void {
+  relayLastOk = new Date().toISOString();
   if (!relayFailure) return;
   console.error(`[claude-peers broker] wake relay recovered after ${relayFailure.failures} failed publish(es)`);
   relayFailure = null;
 }
 
+function statusHint(status: number, signedIn: boolean): string {
+  if (status === 429) return " (rate limited: ntfy.sh's daily quota?)";
+  if (signedIn && (status === 401 || status === 403)) return " (the relay refused the token)";
+  return "";
+}
+
 // Fire-and-forget: a slow or dead relay must never delay or fail a send. The
 // mail is already queued; the agent still finds it on its next pull.
 function postWake(topic: string, body: "wake" | "off" = "wake"): void {
-  fetch(`${WAKE_RELAY}/${topic}`, { method: "POST", body, signal: AbortSignal.timeout(3000) })
+  const token = relayToken();
+  if (token === "") {
+    relayFailed(topic, body, "the relay token file is empty or unreadable");
+    return;
+  }
+  fetch(`${WAKE_RELAY}/${topic}`, {
+    method: "POST",
+    body,
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    // The token is for the configured relay only: never follow it elsewhere.
+    redirect: "manual",
+    signal: AbortSignal.timeout(3000),
+  })
     .then((r) => {
       // fetch resolves on 4xx/5xx; a rate-limited relay (429) must not fail silently.
       if (r.ok) {
         relayOk();
       } else {
-        const hint = r.status === 429 ? " (rate limited: ntfy.sh's daily quota?)" : "";
-        relayFailed(topic, body, `HTTP ${r.status}${hint}`);
+        relayFailed(topic, body, `HTTP ${r.status}${statusHint(r.status, token !== null)}`);
       }
       return r.body?.cancel();
     })

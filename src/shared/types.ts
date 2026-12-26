@@ -113,6 +113,12 @@ export type SessionStartResponse =
   | { ok: true; peer_id: PeerId; action: "noop" | "mapped" | "rekeyed" }
   | { ok: false; reason: "no_live_peer" | "conflict" | "bad_request" };
 
+/** Wakes to Desktop peers are failing at the relay: mail is queued, but nobody is woken for it. */
+export interface WakeFailure {
+  error: string;
+  since: string; // ISO timestamp
+}
+
 /** RFC 5424 severities, the same names MCP logging uses. */
 export type EventLevel = "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency";
 
@@ -184,5 +190,7 @@ export interface Digest {
   pending: DigestRequest[];
   escalated: DigestEscalated[];
   events: DigestEvent[];
+  /** Set while Desktop peers aren't being woken for new mail. */
+  wake_failure: WakeFailure | null;
   cursor: { from: number; to: number; truncated: boolean };
 }

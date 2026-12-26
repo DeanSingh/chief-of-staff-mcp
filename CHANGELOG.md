@@ -53,6 +53,14 @@ Notable changes. There are no tagged releases yet; `main` is the release.
 
 ### Added
 
+- The broker signs in to the wake relay with an access token saved in
+  `~/.claude-peers.db.relay-token`, so publishes use that account's plan
+  instead of ntfy.sh's anonymous 250 a day (#40).
+- Failing wakes are reported: `send_message` tells the sender, active Desktop
+  sessions hear of an outage and its end once each, and the digest carries
+  `wake_failure`. `desktop-wake` also shows when the relay last accepted a
+  publish. Before, only `desktop-wake` and the broker log showed an outage
+  (#40).
 - The broker names the commit it runs (`+dirty` if tracked files differ) in
   its startup log line and in `/health`; `bun cli.ts status` prints it (#35).
 - `/wake-status` reports a run of refused relay publishes as

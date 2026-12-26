@@ -18,12 +18,13 @@ const DIR = mkdtempSync(join(tmpdir(), "cp-e2e-"));
 const DB = join(DIR, "peers.db");
 // Stand-in for the wake relay, so no test ever publishes to a real one.
 const relayHits: Array<{ path: string; body: string }> = [];
+let relayStatus = 200;
 const relay = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   async fetch(req) {
     relayHits.push({ path: new URL(req.url).pathname, body: await req.text() });
-    return new Response("ok");
+    return new Response("ok", { status: relayStatus });
   },
 });
 const ENV = {
@@ -450,6 +451,35 @@ describe("desktop wake mode", () => {
     } finally {
       desk.stop();
       await setMode({ mode: "active", clear_overrides: true });
+    }
+  }, 30_000);
+
+  test("a sender and the unwoken session are both told when the relay refuses wakes", async () => {
+    // Each send goes to a fresh session: a second one to the same session within 10 s wouldn't publish.
+    const desk = new McpClient({ ...ENV, CLAUDE_PEERS_PEER_TYPE: "desktop", CLAUDE_PEERS_HEARTBEAT_MS: "500" });
+    const claim = async (label: string) => {
+      const text = await desk.call("claim_session", { label });
+      return { id: text.match(/peer ID is (\S+)\./)![1]!, token: text.match(/cs_[0-9a-f]{12}/)![0] };
+    };
+    try {
+      await desk.init();
+      await setMode({ mode: "active", clear_overrides: true });
+      const from = await claim("e2e sender");
+      const targets = [await claim("e2e t1"), await claim("e2e t2"), await claim("e2e t3")];
+      relayStatus = 429;
+      const replies: string[] = [];
+      for (const t of targets) {
+        replies.push(await desk.call("send_message", { to_id: t.id, message: "hi", peer_session: from.token }));
+        await Bun.sleep(300);
+      }
+      expect(replies[0]).not.toContain("wakes are failing (");
+      expect(replies[2]).toContain("wakes are failing (HTTP 429");
+      await Bun.sleep(1200); // two heartbeats
+      const read = await desk.call("check_messages", { peer_session: targets[0]!.token });
+      expect(read).toContain("claude-peers wakes are failing for every Desktop session");
+    } finally {
+      relayStatus = 200;
+      desk.stop();
     }
   }, 30_000);
 

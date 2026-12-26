@@ -4,7 +4,7 @@
  * serves the chief of staff; the broker checks the role on every call.
  */
 
-import type { Digest, PeerType } from "../shared/types.ts";
+import type { Digest, PeerType, WakeFailure } from "../shared/types.ts";
 import { brokerErrorText, brokerFetch } from "./client.ts";
 import { deliveryStatus } from "./delivery.ts";
 import type { ToolArgs, ToolHandler, ToolResult } from "./handlers.ts";
@@ -44,7 +44,7 @@ const answerRequest: ToolHandler = (args, peer) =>
   asCos("answer the request", peer, async (id) => {
     const { request_id, answer } = (args ?? {}) as Record<string, unknown>;
     // Always "cos": an agent can't record its answer as the human's.
-    const r = await brokerFetch<{ woke: number; target_type: PeerType | null }>(
+    const r = await brokerFetch<{ woke: number; target_type: PeerType | null; wake_failure?: WakeFailure }>(
       "/answer-request",
       { request_id, answerer_id: id, answer, answered_via: "cos" },
       id,

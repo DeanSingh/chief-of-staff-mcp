@@ -4,7 +4,7 @@
  * that agent as ordinary mail, even after the agent restarted.
  */
 
-import type { PeerType, Subject } from "../shared/types.ts";
+import type { PeerType, Subject, WakeFailure } from "../shared/types.ts";
 import { db } from "./db.ts";
 import { type Fail, FIELD_MAX, clip, fail, peerKnown, subjectOf } from "./events.ts";
 import { announce, storeMessage } from "./messages.ts";
@@ -137,7 +137,9 @@ function resolvePeer(row: RequestRow): string | null {
 
 type AnswerBody = { request_id: string; answerer_id: string; answer: string; answered_via: "cos" | "human" };
 
-export function handleAnswerRequest(b: AnswerBody): { ok: true; woke: number; target_type: PeerType | null } | Fail {
+type Answered = { ok: true; woke: number; target_type: PeerType | null; wake_failure?: WakeFailure };
+
+export function handleAnswerRequest(b: AnswerBody): Answered | Fail {
   if (!ANSWERERS.includes(b.answered_via)) return fail(400, "answered_via must be cos or human");
   if (typeof b.request_id !== "string") return fail(400, "request_id is required");
   if (typeof b.answer !== "string" || !b.answer) return fail(400, "answer is required");
