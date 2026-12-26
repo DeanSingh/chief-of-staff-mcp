@@ -112,7 +112,7 @@ export function handleWakeStatus(): {
   return {
     global: globalWakeMode(),
     relay: WAKE_ON ? WAKE_RELAY : null,
-    relay_token: WAKE_ON && relayToken() !== null,
+    relay_token: WAKE_ON && !!relayToken(),
     relay_last_ok: relayLastOk,
     relay_failure: relayFailure,
     peers: rows.map((r) => ({

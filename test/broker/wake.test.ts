@@ -238,7 +238,9 @@ describe("wake relay", () => {
         writeFileSync(TOKEN_FILE, text);
         const topic = await sendTo(`cs_token_bad${i}`);
         expect(hitsFor(topic)).toEqual([]);
-        expect((await status()).relay_failure!.error).toBe("the relay token file is empty or unreadable");
+        const st = await status();
+        expect(st.relay_failure!.error).toBe("the relay token file is empty or unreadable");
+        expect(st.relay_token).toBe(false);
       });
     }
 
