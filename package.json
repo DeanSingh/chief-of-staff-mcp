@@ -19,7 +19,7 @@
     "typescript": "7.1.2"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2"
+    "@modelcontextprotocol/sdk": "^1.32.3"
   },
   "repository": {
     "type": "git",
